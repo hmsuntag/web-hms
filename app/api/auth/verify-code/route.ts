@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const expectedHash = hashVerificationCode(email, purpose, code);
+    const expectedHash = hashVerificationCode(code);
     const isMatch = timingSafeHashEquals(record.codeHash, expectedHash);
 
     if (!isMatch) {

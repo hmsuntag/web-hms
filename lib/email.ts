@@ -62,3 +62,10 @@ export async function sendVerificationCodeEmail(params: {
     return { ok: false, error: err instanceof Error ? err.message : "Gagal mengirim email." };
   }
 }
+
+export function timingSafeHashEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
