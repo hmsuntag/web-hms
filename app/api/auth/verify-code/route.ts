@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { emailVerificationCodes } from "@/db/schema";
+import { emailVerificationCodes, members } from "@/db/schema";
 import { hashVerificationCode, timingSafeHashEquals } from "@/lib/email";
 
 const MAX_ATTEMPTS = 5;
@@ -82,7 +83,43 @@ export async function POST(req: NextRequest) {
       .set({ consumedAt: now })
       .where(eq(emailVerificationCodes.id, record.id));
 
-    return NextResponse.json({ ok: true, verified: true }, { status: 200 });
+    const { userId } = await auth();
+    let updatedMembers: Array<{ id: number }> = [];
+
+    if (userId) {
+      updatedMembers = await db
+        .update(members)
+        .set({
+          email,
+          emailVerified: true,
+          emailVerifiedAt: now,
+        })
+        .where(eq(members.clerkUserId, userId))
+        .returning({ id: members.id });
+    }
+
+    if (updatedMembers.length === 0) {
+      updatedMembers = await db
+        .update(members)
+        .set({
+          emailVerified: true,
+          emailVerifiedAt: now,
+        })
+        .where(eq(members.email, email))
+        .returning({ id: members.id });
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        verified: true,
+        email,
+        emailVerified: true,
+        emailVerifiedAt: now.toISOString(),
+        memberUpdated: updatedMembers.length > 0,
+      },
+      { status: 200 }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Terjadi kesalahan." },

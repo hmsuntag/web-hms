@@ -35,17 +35,19 @@ export default function DashboardPage() {
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  async function loadMember() {
+    const res = await fetch("/api/members", { cache: "no-store" });
+    const text = await res.text();
+    if (!res.ok || !text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+
   useEffect(() => {
-    fetch("/api/members")
-      .then(async (res) => {
-        const text = await res.text();
-        if (!res.ok || !text) return null;
-        try {
-          return JSON.parse(text);
-        } catch {
-          return null;
-        }
-      })
+    loadMember()
       .then((data) => {
         if (data?.member) {
           setForm({
@@ -56,10 +58,24 @@ export default function DashboardPage() {
             status: data.member.status === "Alumni" ? "Alumni" : "Aktif",
             avatarUrl: data.member.avatarUrl ?? "",
           });
+
+          const isVerified = Boolean(
+            data.member.emailVerified ??
+              data.member.isVerified ??
+              data.member.emailVerifiedAt
+          );
+          if (isVerified) {
+            const savedEmail = String(
+              data.member.email ?? data.member.verifiedEmail ?? clerkEmail
+            )
+              .trim()
+              .toLowerCase();
+            setVerifiedEmail(savedEmail);
+          }
         }
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [clerkEmail]);
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -103,7 +119,12 @@ export default function DashboardPage() {
       const res = await fetch("/api/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, verifiedEmail }),
+        body: JSON.stringify({
+          ...form,
+          email: verifiedEmail,
+          verifiedEmail,
+          emailVerified: true,
+        }),
       });
 
       const rawText = await res.text();
@@ -119,7 +140,18 @@ export default function DashboardPage() {
       if (!res.ok) {
         setMessage(data.error ?? `Gagal menyimpan (HTTP ${res.status}).`);
       } else {
-        setMessage("Biodata tersimpan ke database.");
+        const refreshed = await loadMember();
+        const stillVerified = Boolean(
+          refreshed?.member?.emailVerified ??
+            refreshed?.member?.isVerified ??
+            refreshed?.member?.emailVerifiedAt
+        );
+        if (stillVerified) {
+          setVerifiedEmail(
+            String(refreshed?.member?.email ?? verifiedEmail).trim().toLowerCase()
+          );
+        }
+        setMessage("Biodata dan status verifikasi tersimpan.");
         router.refresh();
       }
     } catch (err) {
@@ -158,11 +190,20 @@ export default function DashboardPage() {
           <p className="text-sm text-slate-400">Memuat data...</p>
         ) : (
           <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs">
+              <span className="text-slate-300">
+                Status Akun:{" "}
+                <strong className={verifiedEmail ? "text-emerald-400" : "text-amber-300"}>
+                  {verifiedEmail ? `Verified (${verifiedEmail})` : "Belum Verified"}
+                </strong>
+              </span>
+            </div>
+
             <OtpVerificationBox
-              defaultEmail={clerkEmail}
+              defaultEmail={verifiedEmail ?? clerkEmail}
               defaultName={clerkName}
               purpose="verify"
-              onVerified={(email) => setVerifiedEmail(email)}
+              onVerified={(email: string) => setVerifiedEmail(email)}
             />
 
             <form
