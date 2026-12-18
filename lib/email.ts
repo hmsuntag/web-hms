@@ -1,25 +1,64 @@
+import crypto from "crypto";
 import { Resend } from "resend";
 
-export async function sendPostNotificationEmail(params: {
-  title: string;
-  category: string;
-  authorName: string;
-}) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.RESEND_FROM_EMAIL;
-  const to = process.env.RESEND_NOTIFY_TO;
+let resendClient: Resend | null = null;
 
-  if (!apiKey || !from || !to) {
-    return { sent: false, reason: "Resend belum dikonfigurasi" };
+function getResendClient() {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return null;
+  if (!resendClient) {
+    resendClient = new Resend(apiKey);
+  }
+  return resendClient;
+}
+
+export function generateVerificationCode(length = 6): string {
+  const max = 10 ** length;
+  const min = 10 ** (length - 1);
+  return String(crypto.randomInt(min, max));
+}
+
+export function hashVerificationCode(code: string): string {
+  return crypto.createHash("sha256").update(code).digest("hex");
+}
+
+export async function sendVerificationCodeEmail(params: {
+  to: string;
+  code: string;
+  name?: string;
+}): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  const client = getResendClient();
+  const from = process.env.EMAIL_FROM || "HMS UNTAG Samarinda <onboarding@resend.dev>";
+
+  if (!client) {
+    return { ok: false, skipped: true, error: "RESEND_API_KEY belum dikonfigurasi." };
   }
 
-  const resend = new Resend(apiKey);
-  await resend.emails.send({
-    from,
-    to,
-    subject: `[HMS] Berita Baru: ${params.title}`,
-    text: `Kategori: ${params.category}\nPenulis: ${params.authorName}\nJudul: ${params.title}`,
-  });
+  try {
+    const recipientName = params.name?.trim() || "Anggota HMS";
+    const { error } = await client.emails.send({
+      from,
+      to: params.to,
+      subject: `Kode Verifikasi HMS UNTAG Samarinda: ${params.code}`,
+      text: `Halo ${recipientName},\n\nKode verifikasi Anda: ${params.code}\nBerlaku 10 menit. Abaikan email ini jika Anda tidak memintanya.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #111;">
+          <h2 style="margin-bottom: 8px;">Verifikasi Portal HMS UNTAG Samarinda</h2>
+          <p>Halo ${recipientName},</p>
+          <p>Gunakan kode berikut untuk verifikasi:</p>
+          <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 12px 16px; background: #f4f4f5; display: inline-block; border-radius: 8px;">
+            ${params.code}
+          </div>
+          <p style="margin-top: 16px; font-size: 13px; color: #555;">
+            Kode berlaku 10 menit. Jika Anda tidak memintanya, abaikan pesan ini.
+          </p>
+        </div>
+      `,
+    });
 
-  return { sent: true };
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Gagal mengirim email." };
+  }
 }
