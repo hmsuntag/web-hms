@@ -30,6 +30,7 @@ export default function DashboardPage() {
     avatarUrl: "",
   });
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+  const [showOtpBox, setShowOtpBox] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -71,6 +72,9 @@ export default function DashboardPage() {
               .trim()
               .toLowerCase();
             setVerifiedEmail(savedEmail);
+            setShowOtpBox(false);
+          } else {
+            setVerifiedEmail(null);
           }
         }
       })
@@ -150,6 +154,7 @@ export default function DashboardPage() {
           setVerifiedEmail(
             String(refreshed?.member?.email ?? verifiedEmail).trim().toLowerCase()
           );
+          setShowOtpBox(false);
         }
         setMessage("Biodata dan status verifikasi tersimpan.");
         router.refresh();
@@ -190,21 +195,47 @@ export default function DashboardPage() {
           <p className="text-sm text-slate-400">Memuat data...</p>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs">
-              <span className="text-slate-300">
-                Status Akun:{" "}
-                <strong className={verifiedEmail ? "text-emerald-400" : "text-amber-300"}>
-                  {verifiedEmail ? `Verified (${verifiedEmail})` : "Belum Verified"}
-                </strong>
-              </span>
-            </div>
+            {verifiedEmail && !showOtpBox ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-4 py-3 text-xs">
+                <span className="text-emerald-300">
+                  Status Akun: <strong>Verified ({verifiedEmail})</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowOtpBox(true)}
+                  className="rounded-lg border border-emerald-500/30 px-2.5 py-1 text-[11px] text-emerald-200 hover:bg-emerald-900/40"
+                >
+                  Verifikasi Ulang
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs">
+                  <span className="text-amber-300">
+                    Status Akun: <strong>Belum Verified</strong>
+                  </span>
+                  {verifiedEmail && (
+                    <button
+                      type="button"
+                      onClick={() => setShowOtpBox(false)}
+                      className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                    >
+                      Batal
+                    </button>
+                  )}
+                </div>
 
-            <OtpVerificationBox
-              defaultEmail={verifiedEmail ?? clerkEmail}
-              defaultName={clerkName}
-              purpose="verify"
-              onVerified={(email: string) => setVerifiedEmail(email)}
-            />
+                <OtpVerificationBox
+                  defaultEmail={verifiedEmail ?? clerkEmail}
+                  defaultName={clerkName}
+                  purpose="verify"
+                  onVerified={(email: string) => {
+                    setVerifiedEmail(email.trim().toLowerCase());
+                    setShowOtpBox(false);
+                  }}
+                />
+              </div>
+            )}
 
             <form
               onSubmit={handleSubmit}
