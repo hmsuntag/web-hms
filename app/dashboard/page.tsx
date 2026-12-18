@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserButton } from "@clerk/nextjs";
+import { UserButton, useUser } from "@clerk/nextjs";
+import { OtpVerificationBox } from "@/components/OtpVerificationBox";
 
 type MemberForm = {
   fullName: string;
@@ -16,6 +17,10 @@ type MemberForm = {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { user } = useUser();
+  const clerkEmail = user?.primaryEmailAddress?.emailAddress || "hmsuntag@gmail.com";
+  const clerkName = user?.fullName || "Pengurus HMS";
+
   const [form, setForm] = useState<MemberForm>({
     fullName: "",
     nim: "",
@@ -24,6 +29,7 @@ export default function DashboardPage() {
     status: "Aktif",
     avatarUrl: "",
   });
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -85,6 +91,11 @@ export default function DashboardPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!verifiedEmail) {
+      setMessage("Verifikasi OTP email terlebih dahulu sebelum menyimpan biodata.");
+      return;
+    }
+
     setSaving(true);
     setMessage(null);
 
@@ -92,7 +103,7 @@ export default function DashboardPage() {
       const res = await fetch("/api/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, verifiedEmail }),
       });
 
       const rawText = await res.text();
@@ -146,114 +157,127 @@ export default function DashboardPage() {
         {loading ? (
           <p className="text-sm text-slate-400">Memuat data...</p>
         ) : (
-          <form
-            onSubmit={handleSubmit}
-            className="space-y-4 bg-slate-900 p-5 rounded-xl border border-slate-800"
-          >
-            <div className="flex items-center gap-4">
-              {form.avatarUrl ? (
-                <img
-                  src={form.avatarUrl}
-                  alt="Foto profil"
-                  className="w-16 h-16 rounded-full object-cover border border-slate-700"
+          <div className="space-y-4">
+            <OtpVerificationBox
+              defaultEmail={clerkEmail}
+              defaultName={clerkName}
+              purpose="verify"
+              onVerified={(email) => setVerifiedEmail(email)}
+            />
+
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-4 bg-slate-900 p-5 rounded-xl border border-slate-800"
+            >
+              <div className="flex items-center gap-4">
+                {form.avatarUrl ? (
+                  <img
+                    src={form.avatarUrl}
+                    alt="Foto profil"
+                    className="w-16 h-16 rounded-full object-cover border border-slate-700"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs text-slate-400">
+                    Foto
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <label className="block text-sm font-medium">Foto Profil (R2)</label>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploading}
+                    onChange={handleAvatarUpload}
+                    className="text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:text-slate-100 hover:file:bg-slate-700"
+                  />
+                  {uploading && (
+                    <p className="text-xs text-blue-400">Mengunggah foto...</p>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm mb-1">Nama Lengkap</label>
+                <input
+                  required
+                  value={form.fullName}
+                  onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
                 />
-              ) : (
-                <div className="w-16 h-16 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs text-slate-400">
-                  Foto
+              </div>
+
+              <div>
+                <label className="block text-sm mb-1">NIM</label>
+                <input
+                  required
+                  value={form.nim}
+                  onChange={(e) => setForm({ ...form, nim: e.target.value })}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-sm mb-1">Angkatan</label>
+                  <input
+                    value={form.batchYear}
+                    onChange={(e) => setForm({ ...form, batchYear: e.target.value })}
+                    placeholder="2025"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Divisi</label>
+                  <input
+                    value={form.division}
+                    onChange={(e) => setForm({ ...form, division: e.target.value })}
+                    placeholder="Minat Bakat / PSDM"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        status: e.target.value === "Alumni" ? "Alumni" : "Aktif",
+                      })
+                    }
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+                  >
+                    <option value="Aktif">Aktif</option>
+                    <option value="Alumni">Alumni</option>
+                  </select>
+                </div>
+              </div>
+
+              {message && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <p className="text-sm text-emerald-400">{message}</p>
+                  <Link
+                    href="/"
+                    className="text-xs rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-slate-200"
+                  >
+                    Kembali ke Beranda
+                  </Link>
                 </div>
               )}
-              <div className="space-y-1">
-                <label className="block text-sm font-medium">Foto Profil (R2)</label>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={uploading}
-                  onChange={handleAvatarUpload}
-                  className="text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:text-slate-100 hover:file:bg-slate-700"
-                />
-                {uploading && (
-                  <p className="text-xs text-blue-400">Mengunggah foto...</p>
-                )}
-              </div>
-            </div>
 
-            <div>
-              <label className="block text-sm mb-1">Nama Lengkap</label>
-              <input
-                required
-                value={form.fullName}
-                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm mb-1">NIM</label>
-              <input
-                required
-                value={form.nim}
-                onChange={(e) => setForm({ ...form, nim: e.target.value })}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-sm mb-1">Angkatan</label>
-                <input
-                  value={form.batchYear}
-                  onChange={(e) => setForm({ ...form, batchYear: e.target.value })}
-                  placeholder="2025"
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-1">Divisi</label>
-                <input
-                  value={form.division}
-                  onChange={(e) => setForm({ ...form, division: e.target.value })}
-                  placeholder="Minat Bakat / PSDM"
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-1">Status</label>
-                <select
-                  value={form.status}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      status: e.target.value === "Alumni" ? "Alumni" : "Aktif",
-                    })
-                  }
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                >
-                  <option value="Aktif">Aktif</option>
-                  <option value="Alumni">Alumni</option>
-                </select>
-              </div>
-            </div>
-
-            {message && (
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <p className="text-sm text-emerald-400">{message}</p>
-                <Link
-                  href="/"
-                  className="text-xs rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-slate-200"
-                >
-                  Kembali ke Beranda
-                </Link>
-              </div>
-            )}
-
-            <button
-              disabled={saving || uploading}
-              type="submit"
-              className="w-full rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 py-2 text-sm font-medium"
-            >
-              {saving ? "Menyimpan..." : "Simpan Biodata"}
-            </button>
-          </form>
+              <button
+                disabled={saving || uploading || !verifiedEmail}
+                type="submit"
+                className="w-full rounded-lg bg-blue-600 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 py-2 text-sm font-medium"
+              >
+                {saving
+                  ? "Menyimpan..."
+                  : !verifiedEmail
+                    ? "Verifikasi OTP Dulu untuk Simpan"
+                    : "Simpan Biodata"}
+              </button>
+            </form>
+          </div>
         )}
       </div>
     </main>
