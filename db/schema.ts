@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, index } from "drizzle-orm/pg-core";
 
 export const members = pgTable("members", {
   id: serial("id").primaryKey(),
@@ -24,3 +24,18 @@ export const posts = pgTable("posts", {
   authorName: text("author_name").notNull().default("Pengurus HMS"),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+export const emailVerificationCodes = pgTable(
+  "email_verification_codes",
+  {
+    id: serial("id").primaryKey(),
+    email: text("email").notNull(),
+    purpose: text("purpose").notNull().default("verify"),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("email_otp_email_purpose_idx").on(table.email, table.purpose)]
+);
