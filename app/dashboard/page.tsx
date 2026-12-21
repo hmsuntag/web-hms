@@ -231,13 +231,6 @@ export default function DashboardPage() {
                   <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
                   Status Akun: <strong>Verified ({verifiedEmail})</strong>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowOtpBox(true)}
-                  className="rounded-lg border border-emerald-400/30 bg-emerald-900/25 px-3 py-1.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-900/50"
-                >
-                  Verifikasi Ulang
-                </button>
               </div>
             ) : (
               <div className="space-y-3">
