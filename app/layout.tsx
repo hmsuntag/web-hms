@@ -1,3 +1,4 @@
+import { NavbarHMS } from "@/components/NavbarHMS";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 
