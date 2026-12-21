@@ -1,5 +1,12 @@
 {
   // ...
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".open-next/assets"
+  },
   "vars": {
     "EMAIL_FROM": "HMS UNTAG Samarinda <onboarding@resend.dev>",
     "NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL": "/dashboard",
