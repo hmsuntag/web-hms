@@ -41,3 +41,14 @@ export const emailVerificationCodes = pgTable(
   },
   (table) => [index("email_otp_email_purpose_idx").on(table.email, table.purpose)]
 );
+export const orgStructure = pgTable("org_structure", {
+  id: serial("id").primaryKey(),
+  division: text("division").notNull(),
+  roleTitle: text("role_title").notNull(),
+  memberName: text("member_name").notNull(),
+  nim: text("nim"),
+  angkatan: text("angkatan"),
+  period: text("period").notNull().default("2025/2026"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
