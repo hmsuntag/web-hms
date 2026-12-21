@@ -4,5 +4,3 @@ node_modules/
 .env
 .env*.local
 !.env.example
-.backups/
-.open-next/
