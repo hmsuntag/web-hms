@@ -167,90 +167,113 @@ export default function DashboardPage() {
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100 px-4 py-8 sm:px-6">
-      {/* Subtle ambient glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-32 left-1/2 h-80 w-[44rem] -translate-x-1/2 rounded-full bg-sky-500/10 blur-3xl"
-      />
+    <main className="relative min-h-screen overflow-hidden bg-[#060913] text-slate-100 px-4 py-8 sm:px-6">
+      {/* Multi-layered editorial ambient mesh */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-40 left-1/2 h-96 w-[48rem] -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-500/15 via-indigo-500/15 to-fuchsia-500/10 blur-3xl" />
+        <div className="absolute bottom-[-8rem] right-[-6rem] h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div
+          className="absolute inset-0 opacity-[0.08]"
+          style={{
+            backgroundImage:
+              "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.6) 1px, transparent 0)",
+            backgroundSize: "24px 24px",
+          }}
+        />
+      </div>
 
       <div className="relative mx-auto max-w-2xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800/80 bg-slate-900/65 px-5 py-4 backdrop-blur-md shadow-lg shadow-black/20">
-          <div className="space-y-0.5">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-sky-400/90">
-              HMS UNTAG Samarinda
-            </p>
-            <h1 className="text-xl font-semibold tracking-tight text-white">
-              Dashboard Anggota HMS
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400">Kelola biodata keanggotaan</p>
-          </div>
-          <nav className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-sm">
-            <Link
-              href="/"
-              className="rounded-lg px-3 py-1.5 text-slate-300 transition hover:bg-slate-800/80 hover:text-white"
-            >
-              Beranda
-            </Link>
-            <Link
-              href="/anggota"
-              className="rounded-lg px-3 py-1.5 text-slate-300 transition hover:bg-slate-800/80 hover:text-white"
-            >
-              Anggota
-            </Link>
-            <Link
-              href="/berita"
-              className="rounded-lg px-3 py-1.5 text-slate-300 transition hover:bg-slate-800/80 hover:text-white"
-            >
-              Berita
-            </Link>
-            <Link
-              href="/struktur"
-              className="rounded-lg px-3 py-1.5 text-slate-300 transition hover:bg-slate-800/80 hover:text-white"
-            >
-              Struktur
-            </Link>
-            <div className="ml-1 flex items-center rounded-full border border-slate-700/70 bg-slate-950/60 p-0.5">
-              <UserButton />
+        <header className="group relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-2xl shadow-black/40 backdrop-blur-xl">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-500/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                HMS UNTAG Samarinda
+              </div>
+              <h1 className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-xl sm:text-2xl font-semibold tracking-tight text-transparent">
+                Dashboard Anggota HMS
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-400">Kelola biodata keanggotaan</p>
             </div>
-          </nav>
+
+            <nav className="flex flex-wrap items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/60 p-1 text-xs sm:text-sm">
+              <Link
+                href="/"
+                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                Beranda
+              </Link>
+              <Link
+                href="/anggota"
+                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                Anggota
+              </Link>
+              <Link
+                href="/berita"
+                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                Berita
+              </Link>
+              <Link
+                href="/struktur"
+                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                Struktur
+              </Link>
+              <div className="ml-0.5 flex items-center rounded-full border border-cyan-400/30 bg-slate-900 p-0.5">
+                <UserButton />
+              </div>
+            </nav>
+          </div>
         </header>
 
         {loading ? (
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 backdrop-blur-sm">
+          <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-6 backdrop-blur-xl">
             <div className="flex items-center gap-3">
-              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-sky-400" />
-              <p className="text-sm text-slate-400">Memuat data...</p>
+              <span className="h-2.5 w-2.5 animate-ping rounded-full bg-cyan-400" />
+              <p className="text-sm text-slate-300">Memuat data...</p>
             </div>
           </div>
         ) : (
           <div className="space-y-4">
             {verifiedEmail && !showOtpBox ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/50 via-emerald-950/30 to-slate-900/60 px-4 py-3.5 text-xs shadow-sm">
-                <span className="flex items-center gap-2 text-emerald-300">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-                  Status Akun: <strong>Verified ({verifiedEmail})</strong>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-slate-900/70 px-4 py-3.5 text-xs shadow-lg shadow-emerald-950/30 backdrop-blur-md">
+                <span className="flex items-center gap-2.5 text-emerald-200">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]" />
+                  Status Akun: <strong className="text-white">Verified ({verifiedEmail})</strong>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setShowOtpBox(true)}
+                  className="rounded-xl border border-emerald-300/30 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-medium text-emerald-100 transition hover:bg-emerald-500/25"
+                >
+                  Verifikasi Ulang
+                </button>
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="flex items-center justify-between rounded-2xl border border-amber-500/25 bg-gradient-to-r from-amber-950/35 to-slate-900/70 px-4 py-3.5 text-xs">
-                  <span className="flex items-center gap-2 text-amber-300">
-                    <span className="h-2 w-2 rounded-full bg-amber-400" />
-                    Status Akun: <strong>Belum Verified</strong>
+                <div className="flex items-center justify-between rounded-2xl border border-amber-400/25 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-slate-900/70 px-4 py-3.5 text-xs backdrop-blur-md">
+                  <span className="flex items-center gap-2.5 text-amber-200">
+                    <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]" />
+                    Status Akun: <strong className="text-white">Belum Verified</strong>
                   </span>
                   {verifiedEmail && (
                     <button
                       type="button"
                       onClick={() => setShowOtpBox(false)}
-                      className="rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-[11px] text-slate-200 transition hover:bg-slate-700"
+                      className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] text-slate-100 transition hover:bg-white/20"
                     >
                       Batal
                     </button>
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-1 backdrop-blur-sm">
+                <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-1.5 backdrop-blur-xl">
                   <OtpVerificationBox
                     defaultEmail={verifiedEmail ?? clerkEmail}
                     defaultName={clerkName}
@@ -266,22 +289,27 @@ export default function DashboardPage() {
 
             <form
               onSubmit={handleSubmit}
-              className="space-y-5 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-6 shadow-xl shadow-black/25 backdrop-blur-md"
+              className="relative overflow-hidden space-y-5 rounded-3xl border border-white/10 bg-slate-900/65 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl"
             >
-              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-800/80 bg-slate-950/50 p-4">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-24 -top-24 h-56 w-56 rounded-full bg-indigo-500/15 blur-3xl"
+              />
+
+              <div className="relative flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-gradient-to-br from-slate-950/90 to-slate-900/60 p-4">
                 {form.avatarUrl ? (
                   <img
                     src={form.avatarUrl}
                     alt="Foto profil"
-                    className="h-16 w-16 rounded-full object-cover ring-2 ring-sky-500/40 border border-slate-700"
+                    className="h-16 w-16 rounded-2xl object-cover ring-2 ring-cyan-400/50 border border-white/15"
                   />
                 ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-slate-700 bg-slate-900 text-xs font-medium text-slate-400">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-cyan-400/35 bg-gradient-to-br from-cyan-500/10 to-indigo-500/10 text-xs font-medium text-cyan-200">
                     Foto
                   </div>
                 )}
                 <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-slate-200">
+                  <label className="block text-sm font-medium text-white">
                     Foto Profil (R2)
                   </label>
                   <input
@@ -289,64 +317,64 @@ export default function DashboardPage() {
                     accept="image/jpeg,image/png,image/webp"
                     disabled={uploading}
                     onChange={handleAvatarUpload}
-                    className="text-xs text-slate-300 file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-slate-700 file:bg-slate-800 file:px-3.5 py-1.5 file:text-xs file:font-medium file:text-slate-100 hover:file:bg-slate-700 transition"
+                    className="text-xs text-slate-300 file:mr-3 file:cursor-pointer file:rounded-xl file:border file:border-cyan-400/30 file:bg-cyan-500/15 file:px-3.5 file:py-1.5 file:text-xs file:font-medium file:text-cyan-100 hover:file:bg-cyan-500/25 transition"
                   />
                   {uploading && (
-                    <p className="text-xs text-sky-400">Mengunggah foto...</p>
+                    <p className="text-xs text-cyan-300">Mengunggah foto...</p>
                   )}
                 </div>
               </div>
 
-              <div className="space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+              <div className="relative space-y-4">
+                <div className="group">
+                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
                     Nama Lengkap
                   </label>
                   <input
                     required
                     value={form.fullName}
                     onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                <div className="group">
+                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
                     NIM
                   </label>
                   <input
                     required
                     value={form.nim}
                     onChange={(e) => setForm({ ...form, nim: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                  <div className="group">
+                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
                       Angkatan
                     </label>
                     <input
                       value={form.batchYear}
                       onChange={(e) => setForm({ ...form, batchYear: e.target.value })}
                       placeholder="2025"
-                      className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/20"
+                      className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-600 outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                  <div className="group">
+                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
                       Divisi
                     </label>
                     <input
                       value={form.division}
                       onChange={(e) => setForm({ ...form, division: e.target.value })}
                       placeholder="Minat Bakat / PSDM"
-                      className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/20"
+                      className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-600 outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                  <div className="group">
+                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
                       Status
                     </label>
                     <select
@@ -357,7 +385,7 @@ export default function DashboardPage() {
                           status: e.target.value === "Alumni" ? "Alumni" : "Aktif",
                         })
                       }
-                      className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-sm text-slate-100 outline-none transition focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/20"
+                      className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
                     >
                       <option value="Aktif">Aktif</option>
                       <option value="Alumni">Alumni</option>
@@ -367,11 +395,11 @@ export default function DashboardPage() {
               </div>
 
               {message && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-4 py-3">
-                  <p className="text-sm text-emerald-300">{message}</p>
+                <div className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3">
+                  <p className="text-sm text-emerald-200">{message}</p>
                   <Link
                     href="/"
-                    className="rounded-lg border border-slate-700 bg-slate-800/90 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                    className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
                   >
                     Kembali ke Beranda
                   </Link>
@@ -381,7 +409,7 @@ export default function DashboardPage() {
               <button
                 disabled={saving || uploading || !verifiedEmail}
                 type="submit"
-                className="w-full rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 py-2.5 text-sm font-medium text-white shadow-lg shadow-sky-950/60 transition hover:from-sky-500 hover:to-blue-500 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+                className="relative w-full rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 py-3 text-sm font-semibold text-slate-950 shadow-xl shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
               >
                 {saving
                   ? "Menyimpan..."
