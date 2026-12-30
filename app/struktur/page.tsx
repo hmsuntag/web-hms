@@ -280,6 +280,151 @@ function Joint({ className }: { className: string }) {
   );
 }
 
+const METALS = {
+  gold: "#8f7443 0%, #f7e7bd 22%, #b8965a 45%, #fff6dc 62%, #9c7d48 82%, #ecd6a2 100%",
+  silver: "#5f7180 0%, #e6eef4 24%, #8496a4 48%, #ffffff 64%, #6b7e8d 84%, #cbd8e1 100%",
+};
+
+// Menyisakan garis tepi 1,5px saja dari sebuah bidang berwarna.
+const RING_MASK: React.CSSProperties = {
+  padding: "1.5px",
+  WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
+  WebkitMaskComposite: "xor",
+  mask: "linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)",
+};
+
+// Efek gerak hanya untuk mouse, dan mati bila pengguna memilih "kurangi gerakan".
+function canAnimate(e: React.PointerEvent) {
+  return (
+    e.pointerType === "mouse" &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/** Kartu kaca bertepi logam yang miring mengikuti kursor. Isinya melayang di atas kaca. */
+function TiltCard({
+  metal,
+  maxTilt,
+  className = "",
+  children,
+}: {
+  metal: keyof typeof METALS;
+  maxTilt: number;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  function setTilt(x: number, y: number, lift: number) {
+    const style = cardRef.current?.style;
+    if (!style) return;
+    style.setProperty("--rx", `${(0.5 - y) * 2 * maxTilt}deg`);
+    style.setProperty("--ry", `${(x - 0.5) * 2 * maxTilt}deg`);
+    style.setProperty("--gx", `${x * 100}%`);
+    style.setProperty("--gy", `${y * 100}%`);
+    style.setProperty("--angle", `${115 + (x - 0.5) * 120}deg`);
+    style.setProperty("--lift", String(lift));
+  }
+
+  return (
+    <div
+      onPointerMove={(e) => {
+        if (!canAnimate(e)) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const limit = (n: number) => Math.max(0, Math.min(1, n));
+        setTilt(
+          limit((e.clientX - box.left) / box.width),
+          limit((e.clientY - box.top) / box.height),
+          1,
+        );
+      }}
+      onPointerLeave={() => setTilt(0.5, 0.5, 0)}
+      className={className}
+      style={{ perspective: "900px" }}
+    >
+      <div
+        ref={cardRef}
+        className="relative h-full rounded-2xl transition-transform duration-200 ease-out"
+        style={{
+          transform: "rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))",
+          transformStyle: "preserve-3d",
+        }}
+      >
+        {/* Bayangan bergeser berlawanan arah dengan kemiringan */}
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-6 bottom-0 top-10 rounded-2xl bg-black/70 blur-2xl transition-transform duration-200 ease-out"
+          style={{
+            transform: "translate3d(calc(var(--ry, 0deg) / 1deg * -1.5px), 22px, -1px)",
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-2xl backdrop-blur-xl"
+          style={{
+            background:
+              metal === "gold"
+                ? "linear-gradient(135deg, rgba(247,231,189,0.17), rgba(16,32,42,0.72) 42%, rgba(16,32,42,0.6))"
+                : "linear-gradient(135deg, rgba(230,238,244,0.15), rgba(16,32,42,0.66) 45%, rgba(16,32,42,0.5))",
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-2xl"
+          style={{
+            background: `linear-gradient(var(--angle, 115deg), ${METALS[metal]})`,
+            ...RING_MASK,
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity duration-300"
+          style={{
+            opacity: "var(--lift, 0)",
+            background:
+              "radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,0.2), transparent 55%)",
+          }}
+        />
+        <div
+          className="relative h-full transition-transform duration-200 ease-out"
+          style={{ transform: "translateZ(calc(var(--lift, 0) * 28px))" }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Panel lebar tidak dimiringkan agar tetap nyaman dibaca; hanya tepinya yang menyala. */
+function GlowPanel({ children }: { children: React.ReactNode }) {
+  const glowRef = useRef<HTMLSpanElement>(null);
+  return (
+    <div
+      className="group relative"
+      onPointerMove={(e) => {
+        const style = glowRef.current?.style;
+        if (!style || !canAnimate(e)) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        style.setProperty("--x", `${e.clientX - box.left}px`);
+        style.setProperty("--y", `${e.clientY - box.top}px`);
+      }}
+    >
+      {children}
+      <span
+        ref={glowRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        style={{
+          background:
+            "radial-gradient(420px circle at var(--x, 50%) var(--y, 0px), #fff6dc, rgba(184,150,90,0.55) 45%, transparent 75%)",
+          ...RING_MASK,
+        }}
+      />
+    </div>
+  );
+}
+
 /** Latar yang sama dengan beranda dan dashboard. */
 function Backdrop() {
   return (
@@ -545,7 +690,7 @@ export default function StrukturPage() {
         ) : !data ? (
           <div role="status" className="mt-12 space-y-10">
             <span className="sr-only">Memuat struktur...</span>
-            <div className="mx-auto h-40 max-w-md rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+            <div className="mx-auto h-64 max-w-xl rounded-2xl bg-white/5 motion-safe:animate-pulse" />
             <div className="h-28 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
             <div className="h-56 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
           </div>
@@ -557,34 +702,38 @@ export default function StrukturPage() {
                 Pimpinan inti
               </h2>
               {chair && (
-                <article
-                  className={`relative mx-auto flex max-w-md items-center gap-5 p-5 ${PANEL}`}
-                >
-                  <Avatar
-                    officer={chair}
-                    className="h-28 w-28 text-4xl sm:h-36 sm:w-36"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-cyan-200">{chair.role}</p>
-                    <OfficerName
-                      officer={chair}
-                      className="mt-1 text-xl leading-snug sm:text-2xl"
-                    />
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        aria-label={`Ubah ${chair.role}`}
-                        onClick={() => openOfficer(chair)}
-                        className={TEXT_BUTTON}
-                      >
-                        Ubah
-                      </button>
-                    )}
-                  </div>
+                <div className="relative mx-auto max-w-xl">
+                  <TiltCard metal="gold" maxTilt={9}>
+                    <article className="flex items-center gap-5 p-5 sm:gap-7 sm:p-7">
+                      <Avatar
+                        officer={chair}
+                        className="h-32 w-28 text-4xl shadow-2xl shadow-black/60 sm:h-52 sm:w-44 sm:text-6xl"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-base font-medium text-[#f3dfae]">
+                          {chair.role}
+                        </p>
+                        <OfficerName
+                          officer={chair}
+                          className="mt-1.5 text-balance text-2xl leading-tight tracking-tight sm:text-3xl"
+                        />
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            aria-label={`Ubah ${chair.role}`}
+                            onClick={() => openOfficer(chair)}
+                            className={`mt-2 ${TEXT_BUTTON}`}
+                          >
+                            Ubah
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  </TiltCard>
                   {deputies.length > 0 && (
                     <Joint className="-bottom-1.5 left-1/2 -translate-x-1/2" />
                   )}
-                </article>
+                </div>
               )}
 
               {deputies.length > 0 && (
@@ -614,31 +763,36 @@ export default function StrukturPage() {
                             } ${i === deputies.length - 1 ? "right-1/2" : "-right-3"}`}
                           />
                         )}
-                        <article
-                          className={`relative flex items-center md:h-full gap-4 p-4 ${PANEL}`}
-                        >
+                        <div className="relative md:h-full">
+                          <TiltCard metal="silver" maxTilt={10} className="md:h-full">
+                            <article className="flex h-full items-center gap-4 p-4 lg:p-5">
+                              <Avatar
+                                officer={officer}
+                                className="h-28 w-24 text-3xl shadow-xl shadow-black/50 md:h-24 md:w-20 lg:h-32 lg:w-28"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-cyan-200">
+                                  {officer.role}
+                                </p>
+                                <OfficerName
+                                  officer={officer}
+                                  className="mt-0.5 text-lg leading-snug lg:text-xl"
+                                />
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Ubah ${officer.role}`}
+                                    onClick={() => openOfficer(officer)}
+                                    className={TEXT_BUTTON}
+                                  >
+                                    Ubah
+                                  </button>
+                                )}
+                              </div>
+                            </article>
+                          </TiltCard>
                           <Joint className="-top-1.5 left-1/2 -translate-x-1/2" />
-                          <Avatar officer={officer} className="h-20 w-20 text-2xl" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-cyan-200">
-                              {officer.role}
-                            </p>
-                            <OfficerName
-                              officer={officer}
-                              className="mt-0.5 text-base leading-snug"
-                            />
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                aria-label={`Ubah ${officer.role}`}
-                                onClick={() => openOfficer(officer)}
-                                className={TEXT_BUTTON}
-                              >
-                                Ubah
-                              </button>
-                            )}
-                          </div>
-                        </article>
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -670,90 +824,92 @@ export default function StrukturPage() {
                       />
                       <Joint className="left-0 top-[31px]" />
 
-                      <article
-                        className={`grid gap-x-10 gap-y-6 p-5 sm:p-6 lg:grid-cols-[1fr_1.7fr] ${PANEL}`}
-                      >
-                        <div>
-                          <h3 className="text-xl font-semibold leading-snug text-white">
-                            {div.name}
-                          </h3>
-                          <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-300">
-                            {div.focus}
-                          </p>
-                          {isAdmin && (
-                            <div className="mt-2 flex flex-wrap gap-x-5">
-                              <button
-                                type="button"
-                                aria-label={`Ubah bidang ${div.name}`}
-                                onClick={() =>
-                                  openDraft({
-                                    kind: "division",
-                                    divisionId: div.id,
-                                    name: div.name,
-                                    focus: div.focus,
-                                  })
-                                }
-                                className={TEXT_BUTTON}
-                              >
-                                Ubah bidang
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Tambah pengurus ${div.name}`}
-                                onClick={() =>
-                                  openDraft({
-                                    kind: "officer",
-                                    divisionId: div.id,
-                                    role: "Anggota Bidang",
-                                  })
-                                }
-                                className={TEXT_BUTTON}
-                              >
-                                Tambah pengurus
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                      <GlowPanel>
+                        <article
+                          className={`grid gap-x-10 gap-y-6 p-5 sm:p-6 lg:grid-cols-[1fr_1.7fr] ${PANEL}`}
+                        >
+                          <div>
+                            <h3 className="text-xl font-semibold leading-snug text-white">
+                              {div.name}
+                            </h3>
+                            <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-300">
+                              {div.focus}
+                            </p>
+                            {isAdmin && (
+                              <div className="mt-2 flex flex-wrap gap-x-5">
+                                <button
+                                  type="button"
+                                  aria-label={`Ubah bidang ${div.name}`}
+                                  onClick={() =>
+                                    openDraft({
+                                      kind: "division",
+                                      divisionId: div.id,
+                                      name: div.name,
+                                      focus: div.focus,
+                                    })
+                                  }
+                                  className={TEXT_BUTTON}
+                                >
+                                  Ubah bidang
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Tambah pengurus ${div.name}`}
+                                  onClick={() =>
+                                    openDraft({
+                                      kind: "officer",
+                                      divisionId: div.id,
+                                      role: "Anggota Bidang",
+                                    })
+                                  }
+                                  className={TEXT_BUTTON}
+                                >
+                                  Tambah pengurus
+                                </button>
+                              </div>
+                            )}
+                          </div>
 
-                        {officers.length === 0 ? (
-                          <p className="text-base text-slate-300">
-                            Susunan pengurus belum diisi.
-                          </p>
-                        ) : (
-                          <ul className="grid content-start gap-x-8 gap-y-5 sm:grid-cols-2">
-                            {officers.map((officer) => (
-                              <li
-                                key={officer.id}
-                                className="flex min-w-0 items-center gap-4"
-                              >
-                                <Avatar
-                                  officer={officer}
-                                  className="h-14 w-14 text-base"
-                                />
-                                <div className="min-w-0">
-                                  <OfficerName
+                          {officers.length === 0 ? (
+                            <p className="text-base text-slate-300">
+                              Susunan pengurus belum diisi.
+                            </p>
+                          ) : (
+                            <ul className="grid content-start gap-x-8 gap-y-5 sm:grid-cols-2">
+                              {officers.map((officer) => (
+                                <li
+                                  key={officer.id}
+                                  className="flex min-w-0 items-center gap-4"
+                                >
+                                  <Avatar
                                     officer={officer}
-                                    className="text-base leading-snug"
+                                    className="h-14 w-14 text-base"
                                   />
-                                  <p className="mt-0.5 break-words text-sm text-slate-300">
-                                    {officer.role}
-                                  </p>
-                                  {isAdmin && (
-                                    <button
-                                      type="button"
-                                      aria-label={`Ubah ${officer.name}`}
-                                      onClick={() => openOfficer(officer, div.id)}
-                                      className={TEXT_BUTTON}
-                                    >
-                                      Ubah
-                                    </button>
-                                  )}
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </article>
+                                  <div className="min-w-0">
+                                    <OfficerName
+                                      officer={officer}
+                                      className="text-base leading-snug"
+                                    />
+                                    <p className="mt-0.5 break-words text-sm text-slate-300">
+                                      {officer.role}
+                                    </p>
+                                    {isAdmin && (
+                                      <button
+                                        type="button"
+                                        aria-label={`Ubah ${officer.name}`}
+                                        onClick={() => openOfficer(officer, div.id)}
+                                        className={TEXT_BUTTON}
+                                      >
+                                        Ubah
+                                      </button>
+                                    )}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </article>
+                      </GlowPanel>
                     </li>
                   );
                 })}
