@@ -1,22 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { INPUT, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/gaya";
 
 interface OtpVerificationBoxProps {
   defaultEmail?: string;
-  defaultName?: string;
   purpose?: string;
   onVerified?: (email: string) => void;
 }
 
 export function OtpVerificationBox({
-  defaultEmail = "hmsuntag@gmail.com",
-  defaultName = "Pengurus HMS",
+  defaultEmail = "",
   purpose = "verify",
   onVerified,
 }: OtpVerificationBoxProps) {
   const [email, setEmail] = useState(defaultEmail);
-  const [name, setName] = useState(defaultName);
   const [code, setCode] = useState("");
   const [cooldown, setCooldown] = useState(0);
   const [verified, setVerified] = useState(false);
@@ -37,10 +35,6 @@ export function OtpVerificationBox({
     setEmail(defaultEmail);
   }, [defaultEmail]);
 
-  useEffect(() => {
-    setName(defaultName);
-  }, [defaultName]);
-
   async function handleSendCode() {
     setError(null);
     setMessage(null);
@@ -51,7 +45,7 @@ export function OtpVerificationBox({
       const res = await fetch("/api/auth/send-code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, name, purpose }),
+        body: JSON.stringify({ email, purpose }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -103,14 +97,11 @@ export function OtpVerificationBox({
   }
 
   return (
-    <form
-      onSubmit={handleVerifyCode}
-      className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/80 p-5 text-slate-100"
-    >
+    <form onSubmit={handleVerifyCode} className="space-y-5 p-2 text-slate-100">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold">Verifikasi OTP Email</h3>
-          <p className="text-xs text-slate-400">
+          <p className="mt-1 text-sm text-slate-300">
             Kode 6 digit berlaku 10 menit, maksimal 5 percobaan, sekali pakai.
           </p>
         </div>
@@ -121,34 +112,15 @@ export function OtpVerificationBox({
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs text-slate-300">
+      <div>
+        <label className="block text-sm font-medium text-slate-200">
           Email
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              setVerified(false);
-            }}
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
-          />
-        </label>
-
-        <label className="block text-xs text-slate-300">
-          Nama Penerima
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
-          />
+          <input type="email" readOnly value={email} className={`mt-2 ${INPUT}`} />
         </label>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <label className="block flex-1 text-xs text-slate-300">
+        <label className="block flex-1 text-sm font-medium text-slate-200">
           Kode OTP (6 digit)
           <input
             type="text"
@@ -159,7 +131,7 @@ export function OtpVerificationBox({
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
             placeholder="123456"
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm tracking-widest text-white outline-none focus:border-blue-500"
+            className={`mt-2 ${INPUT} tracking-widest`}
           />
         </label>
 
@@ -167,7 +139,7 @@ export function OtpVerificationBox({
           type="button"
           onClick={handleSendCode}
           disabled={loadingSend || cooldown > 0}
-          className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className={`min-h-[48px] ${SECONDARY_BUTTON}`}
         >
           {loadingSend
             ? "Mengirim..."
@@ -179,14 +151,22 @@ export function OtpVerificationBox({
         <button
           type="submit"
           disabled={loadingVerify || code.length !== 6}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className={PRIMARY_BUTTON}
         >
           {loadingVerify ? "Memverifikasi..." : "Verifikasi"}
         </button>
       </div>
 
-      {message && <p className="text-xs text-emerald-400">{message}</p>}
-      {error && <p className="text-xs text-rose-400">{error}</p>}
+      {message && (
+        <p role="status" className="text-sm text-emerald-200">
+          {message}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-rose-200">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

@@ -1,129 +1,80 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@clerk/nextjs/server";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { currentUser } from "@clerk/nextjs/server";
+import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { emailVerificationCodes, members } from "@/db/schema";
-import { hashVerificationCode, timingSafeHashEquals } from "@/lib/email";
-
-const MAX_ATTEMPTS = 5;
+import { emailVerificationCodes as codes, members } from "@/db/schema";
+import { emailUtama, galat, gagal } from "@/lib/admin";
+import {
+  MAX_ATTEMPTS,
+  OTP_PURPOSE,
+  hashVerificationCode,
+  timingSafeHashEquals,
+} from "@/lib/email";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const email = String(body?.email || "").trim().toLowerCase();
-    const code = String(body?.code || "").trim();
-    const rawPurpose = String(body?.purpose || "verify").trim().toLowerCase();
-    const purpose = /^[a-z0-9_-]{1,32}$/.test(rawPurpose) ? rawPurpose : "verify";
+    const user = await currentUser();
+    if (!user) return gagal("Silakan masuk terlebih dahulu.", 401);
+    const email = emailUtama(user);
+    if (!email) return gagal("Akun Anda belum memiliki email utama.", 400);
 
-    if (!email || !/^\d{6}$/.test(code)) {
-      return NextResponse.json(
-        { error: "Email atau kode 6 digit tidak valid." },
-        { status: 400 }
-      );
-    }
+    const body = await req.json().catch(() => null);
+    const code = String(body?.code ?? "").trim();
+    if (!/^\d{6}$/.test(code)) return gagal("Kode harus 6 angka.", 400);
 
     const now = new Date();
     const [record] = await db
       .select()
-      .from(emailVerificationCodes)
+      .from(codes)
       .where(
         and(
-          eq(emailVerificationCodes.email, email),
-          eq(emailVerificationCodes.purpose, purpose),
-          isNull(emailVerificationCodes.consumedAt),
-          gt(emailVerificationCodes.expiresAt, now)
-        )
+          eq(codes.email, email),
+          eq(codes.purpose, OTP_PURPOSE),
+          isNull(codes.consumedAt),
+          gt(codes.expiresAt, now),
+        ),
       )
-      .orderBy(desc(emailVerificationCodes.createdAt))
+      .orderBy(desc(codes.createdAt))
       .limit(1);
+    if (!record) return gagal("Kode tidak ditemukan atau sudah kedaluwarsa.", 400);
 
-    if (!record) {
-      return NextResponse.json(
-        { error: "Kode tidak ditemukan atau sudah kedaluwarsa." },
-        { status: 400 }
-      );
-    }
+    // Jatah percobaan dipotong dulu dalam satu perintah, supaya banyak permintaan
+    // bersamaan tidak bisa menebak lebih dari MAX_ATTEMPTS kali.
+    const [attempt] = await db
+      .update(codes)
+      .set({ attempts: sql`${codes.attempts} + 1` })
+      .where(
+        and(
+          eq(codes.id, record.id),
+          isNull(codes.consumedAt),
+          lt(codes.attempts, MAX_ATTEMPTS),
+        ),
+      )
+      .returning({ attempts: codes.attempts });
+    if (!attempt) return gagal("Terlalu banyak percobaan salah. Minta kode baru.", 429);
 
-    if (record.attempts >= MAX_ATTEMPTS) {
-      await db
-        .update(emailVerificationCodes)
-        .set({ consumedAt: now })
-        .where(eq(emailVerificationCodes.id, record.id));
-
-      return NextResponse.json(
-        { error: "Terlalu banyak percobaan salah. Minta kode baru." },
-        { status: 429 }
-      );
-    }
-
-    const expectedHash = hashVerificationCode(code);
-    const isMatch = timingSafeHashEquals(record.codeHash, expectedHash);
-
-    if (!isMatch) {
-      const nextAttempts = record.attempts + 1;
-      await db
-        .update(emailVerificationCodes)
-        .set({
-          attempts: nextAttempts,
-          consumedAt: nextAttempts >= MAX_ATTEMPTS ? now : null,
-        })
-        .where(eq(emailVerificationCodes.id, record.id));
-
+    if (!timingSafeHashEquals(record.codeHash, hashVerificationCode(code))) {
       return NextResponse.json(
         {
           error: "Kode verifikasi salah.",
-          remainingAttempts: Math.max(0, MAX_ATTEMPTS - nextAttempts),
+          remainingAttempts: Math.max(0, MAX_ATTEMPTS - attempt.attempts),
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
+    // attempts < MAX_ATTEMPTS bersama consumedAt menandai kode yang berhasil dipakai.
     await db
-      .update(emailVerificationCodes)
-      .set({ consumedAt: now })
-      .where(eq(emailVerificationCodes.id, record.id));
+      .update(codes)
+      .set({ consumedAt: now, attempts: attempt.attempts - 1 })
+      .where(eq(codes.id, record.id));
+    await db
+      .update(members)
+      .set({ email, emailVerified: true, emailVerifiedAt: now })
+      .where(eq(members.clerkUserId, user.id));
 
-    const { userId } = await auth();
-    let updatedMembers: Array<{ id: number }> = [];
-
-    if (userId) {
-      updatedMembers = await db
-        .update(members)
-        .set({
-          email,
-          emailVerified: true,
-          emailVerifiedAt: now,
-        })
-        .where(eq(members.clerkUserId, userId))
-        .returning({ id: members.id });
-    }
-
-    if (updatedMembers.length === 0) {
-      updatedMembers = await db
-        .update(members)
-        .set({
-          emailVerified: true,
-          emailVerifiedAt: now,
-        })
-        .where(eq(members.email, email))
-        .returning({ id: members.id });
-    }
-
-    return NextResponse.json(
-      {
-        ok: true,
-        verified: true,
-        email,
-        emailVerified: true,
-        emailVerifiedAt: now.toISOString(),
-        memberUpdated: updatedMembers.length > 0,
-      },
-      { status: 200 }
-    );
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Terjadi kesalahan." },
-      { status: 500 }
-    );
+    return NextResponse.json({ ok: true, verified: true, email });
+  } catch (error) {
+    return galat("POST /api/auth/verify-code", error, "Kode belum bisa diperiksa.");
   }
 }

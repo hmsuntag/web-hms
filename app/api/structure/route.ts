@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { auth, currentUser } from "@clerk/nextjs/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { alamatGambarSah, galat, gagal, tolakSelainAdmin } from "@/lib/admin";
 
-const ADMIN_EMAIL = "hmsuntag@gmail.com";
+export const dynamic = "force-dynamic";
+
 const STRUCTURE_KEY = "org_structure_v1";
 
 async function ensureTable() {
@@ -16,64 +17,66 @@ async function ensureTable() {
   `);
 }
 
-async function isAdminUser() {
-  const { userId } = await auth();
-  if (!userId) return false;
-  const user = await currentUser();
-  const emails = [
-    user?.primaryEmailAddress?.emailAddress,
-    ...(user?.emailAddresses?.map((e) => e.emailAddress) ?? []),
-  ]
-    .filter((v): v is string => Boolean(v))
-    .map((v) => v.trim().toLowerCase());
-  return emails.includes(ADMIN_EMAIL);
+const teks = (value: unknown, max: number) =>
+  String(value ?? "")
+    .trim()
+    .slice(0, max);
+
+/** Hanya menyimpan kolom yang dikenal, dengan panjang yang wajar. */
+function rapikanPengurus(list: unknown) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 100).map((item) => {
+    const photoUrl = teks(item?.photoUrl, 2000);
+    return {
+      id: teks(item?.id, 100),
+      role: teks(item?.role, 100),
+      name: teks(item?.name, 150),
+      ...(photoUrl && alamatGambarSah(photoUrl) ? { photoUrl } : {}),
+    };
+  });
 }
 
 export async function GET() {
   try {
     await ensureTable();
     const res = await db.execute(
-      sql`SELECT value FROM site_settings WHERE key = ${STRUCTURE_KEY} LIMIT 1`
+      sql`SELECT value FROM site_settings WHERE key = ${STRUCTURE_KEY} LIMIT 1`,
     );
     const rows = (res as unknown as { rows?: { value: string }[] }).rows ?? [];
-    if (rows.length === 0) {
-      return NextResponse.json({ coreLeadership: [], divisions: [] });
-    }
-    const parsed = JSON.parse(rows[0].value);
-    return NextResponse.json(parsed);
-  } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal memuat struktur" },
-      { status: 500 }
+      rows.length ? JSON.parse(rows[0].value) : { coreLeadership: [], divisions: [] },
     );
+  } catch (error) {
+    return galat("GET /api/structure", error, "Struktur belum bisa dimuat.");
   }
 }
 
 export async function PUT(req: Request) {
   try {
-    if (!(await isAdminUser())) {
-      return NextResponse.json({ error: "Forbidden: admin only" }, { status: 403 });
-    }
+    const ditolak = await tolakSelainAdmin();
+    if (ditolak) return ditolak;
 
-    const body = await req.json();
-    const coreLeadership = Array.isArray(body?.coreLeadership) ? body.coreLeadership : [];
-    const divisions = Array.isArray(body?.divisions) ? body.divisions : [];
+    const body = await req.json().catch(() => null);
+    if (!Array.isArray(body?.coreLeadership) || !Array.isArray(body?.divisions))
+      return gagal("Data struktur tidak lengkap.", 400);
+    const coreLeadership = rapikanPengurus(body.coreLeadership);
+    const divisions = body.divisions.slice(0, 50).map((div: Record<string, unknown>) => ({
+      id: teks(div?.id, 100),
+      name: teks(div?.name, 150),
+      focus: teks(div?.focus, 1000),
+      officers: rapikanPengurus(div?.officers),
+    }));
 
     await ensureTable();
     const payload = JSON.stringify({ coreLeadership, divisions });
-
     await db.execute(sql`
       INSERT INTO site_settings (key, value, updated_at)
       VALUES (${STRUCTURE_KEY}, ${payload}, now())
       ON CONFLICT (key)
       DO UPDATE SET value = EXCLUDED.value, updated_at = now()
     `);
-
     return NextResponse.json({ ok: true, coreLeadership, divisions });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal menyimpan struktur" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return galat("PUT /api/structure", error, "Server gagal menyimpan struktur.");
   }
 }

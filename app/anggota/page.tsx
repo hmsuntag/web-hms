@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { UserButton, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
+import { SiteFrame } from "@/components/Site";
 
 type DirectoryMember = {
   id: number;
@@ -39,12 +39,6 @@ const ADMIN_EMAIL = "hmsuntag@gmail.com";
 
 const STATUS_TABS = ["Semua", "Aktif", "Alumni"] as const;
 const PAGE_SIZE = 50;
-
-const NAV_LINKS = [
-  { href: "/anggota", label: "Anggota" },
-  { href: "/berita", label: "Berita" },
-  { href: "/struktur", label: "Struktur" },
-];
 
 const FOCUS_RING =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
@@ -263,34 +257,8 @@ function Modal({
   );
 }
 
-/** Latar yang sama dengan beranda dan dashboard. */
-function Backdrop() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10"
-      style={{
-        background:
-          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
-      }}
-    >
-      <svg
-        className="h-full w-full text-white/[0.13]"
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="xMidYMid slice"
-        fill="none"
-        stroke="currentColor"
-      >
-        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
-          <circle key={radius} cx="1180" cy="60" r={radius} />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
 export default function AnggotaPage() {
-  const { user, isSignedIn } = useUser();
+  const { user } = useUser();
   const isAdmin = Boolean(
     user?.emailAddresses.some(
       (item) =>
@@ -373,10 +341,10 @@ export default function AnggotaPage() {
   // Grafik hanya ditampilkan bila server mengirim seluruh anggota, bukan sebagian.
   const complete = overview && overview.members.length >= overview.counts.total;
 
-  // NIM tidak ditampilkan ke pengunjung. Server juga harus berhenti mengirimnya.
+  // Server hanya mengirim NIM kepada admin.
   const columns: { key: SortKey; label: string }[] = [
     { key: "fullName", label: "Nama lengkap" },
-    ...(isSignedIn ? [{ key: "nim" as const, label: "NIM" }] : []),
+    ...(isAdmin ? [{ key: "nim" as const, label: "NIM" }] : []),
     { key: "angkatan", label: "Angkatan" },
     { key: "divisi", label: "Divisi" },
     { key: "status", label: "Status" },
@@ -450,9 +418,7 @@ export default function AnggotaPage() {
   );
 
   return (
-    <div className="relative isolate min-h-screen bg-[#081018] text-slate-100">
-      <Backdrop />
-
+    <SiteFrame>
       <div className="pointer-events-none fixed inset-x-4 top-4 z-50 flex justify-end sm:left-auto sm:right-6 sm:top-20 sm:w-96">
         {notice && (
           <div
@@ -470,43 +436,6 @@ export default function AnggotaPage() {
           </div>
         )}
       </div>
-
-      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
-          <Link
-            href="/"
-            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
-          >
-            HMS UNTAG Samarinda
-          </Link>
-          <nav
-            aria-label="Navigasi utama"
-            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
-          >
-            {NAV_LINKS.map((item) => {
-              const current = item.href === "/anggota";
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={current ? "page" : undefined}
-                  className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm transition-colors hover:bg-white/10 hover:text-white ${
-                    current ? "font-semibold text-white" : "text-slate-200"
-                  } ${FOCUS_RING}`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="ml-auto flex items-center gap-3">
-            <Link href="/dashboard" className={SECONDARY_BUTTON}>
-              {isSignedIn ? "Dashboard" : "Portal Anggota"}
-            </Link>
-            {isSignedIn && <UserButton />}
-          </div>
-        </div>
-      </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 sm:pb-28 sm:pt-14">
         <h1 className="text-balance text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
@@ -661,7 +590,7 @@ export default function AnggotaPage() {
                           Angkatan {member.angkatan || "-"},{" "}
                           {member.divisi || "Anggota biasa"}
                         </p>
-                        {isSignedIn && member.nim && (
+                        {isAdmin && member.nim && (
                           <p className="mt-0.5 text-sm tabular-nums text-slate-300">
                             NIM {member.nim}
                           </p>
@@ -747,7 +676,7 @@ export default function AnggotaPage() {
                           >
                             {member.fullName}
                           </th>
-                          {isSignedIn && (
+                          {isAdmin && (
                             <td className="px-3 py-3.5 tabular-nums text-slate-200">
                               {member.nim || "-"}
                             </td>
@@ -793,13 +722,6 @@ export default function AnggotaPage() {
           </>
         )}
       </main>
-
-      <footer className="border-t border-white/15 bg-black/20">
-        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-300 sm:px-6">
-          <p className="font-semibold text-white">Himpunan Mahasiswa Sipil</p>
-          <p className="mt-1">Universitas 17 Agustus 1945 Samarinda</p>
-        </div>
-      </footer>
 
       {isAdmin && draft && (
         <Modal
@@ -911,6 +833,6 @@ export default function AnggotaPage() {
           </form>
         </Modal>
       )}
-    </div>
+    </SiteFrame>
   );
 }
