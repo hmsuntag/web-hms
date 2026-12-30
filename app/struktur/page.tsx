@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useAuth, UserButton, useUser } from "@clerk/nextjs";
+import { UserButton, useUser } from "@clerk/nextjs";
 
 type Officer = {
   id: string;
@@ -23,7 +23,32 @@ type StructurePayload = {
   divisions: DivisionItem[];
 };
 
+type Notice = { tone: "success" | "info" | "error"; text: string };
+
+type Draft = {
+  kind: "core" | "officer" | "division";
+  divisionId?: string;
+  officerId?: string; // Kosong berarti pengurus baru.
+  role: string;
+  name: string;
+  photoUrl: string;
+  focus: string;
+};
+
+// Hanya mengatur tombol yang terlihat. Izin sebenarnya wajib diperiksa di server.
 const ADMIN_EMAIL = "hmsuntag@gmail.com";
+
+// Isi periode resmi, misalnya "Periode 2026/2027". Bila kosong, tidak ditampilkan.
+const PERIOD = "";
+
+const MAX_PHOTO_MB = 4;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+const NAV_LINKS = [
+  { href: "/anggota", label: "Anggota" },
+  { href: "/berita", label: "Berita" },
+  { href: "/struktur", label: "Struktur" },
+];
 
 const INITIAL_CORE_LEADERSHIP: Officer[] = [
   { id: "core-ketua", role: "Ketua Umum", name: "Nama Ketua Umum" },
@@ -47,7 +72,8 @@ const INITIAL_DIVISIONS: DivisionItem[] = [
   {
     id: "psdm",
     name: "PSDM",
-    focus: "Kaderisasi, database anggota, pengembangan soft skill, dan pendampingan mahasiswa.",
+    focus:
+      "Kaderisasi, database anggota, pengembangan soft skill, dan pendampingan mahasiswa.",
     officers: [
       { id: "psdm-1", role: "Koordinator Bidang", name: "Nama Koordinator PSDM" },
       { id: "psdm-2", role: "Anggota Bidang", name: "Anggota PSDM 1" },
@@ -69,7 +95,11 @@ const INITIAL_DIVISIONS: DivisionItem[] = [
     name: "Akademik & Riset",
     focus: "Studi kasus teknik sipil, asistensi software/survei, dan kompetisi ilmiah.",
     officers: [
-      { id: "ar-1", role: "Koordinator Bidang", name: "Nama Koordinator Akademik & Riset" },
+      {
+        id: "ar-1",
+        role: "Koordinator Bidang",
+        name: "Nama Koordinator Akademik & Riset",
+      },
       { id: "ar-2", role: "Anggota Bidang", name: "Anggota Akademik & Riset 1" },
       { id: "ar-3", role: "Anggota Bidang", name: "Anggota Akademik & Riset 2" },
     ],
@@ -77,7 +107,8 @@ const INITIAL_DIVISIONS: DivisionItem[] = [
   {
     id: "humas-media",
     name: "Humas & Media",
-    focus: "Publikasi berita, kemitraan eksternal, dokumentasi, dan kanal informasi resmi.",
+    focus:
+      "Publikasi berita, kemitraan eksternal, dokumentasi, dan kanal informasi resmi.",
     officers: [
       { id: "hm-1", role: "Koordinator Bidang", name: "Nama Koordinator Humas & Media" },
       { id: "hm-2", role: "Anggota Bidang", name: "Anggota Humas & Media 1" },
@@ -86,571 +117,840 @@ const INITIAL_DIVISIONS: DivisionItem[] = [
   },
 ];
 
+const INITIAL_DATA: StructurePayload = {
+  coreLeadership: INITIAL_CORE_LEADERSHIP,
+  divisions: INITIAL_DIVISIONS,
+};
+
+// Nama contoh di atas tidak boleh tampil ke publik seolah nama orang.
+const PLACEHOLDER_NAMES = new Set(
+  [...INITIAL_CORE_LEADERSHIP, ...INITIAL_DIVISIONS.flatMap((d) => d.officers)].map(
+    (o) => o.name,
+  ),
+);
+const isFilled = (officer: Officer) =>
+  Boolean(officer.name.trim()) && !PLACEHOLDER_NAMES.has(officer.name);
+
+const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
+
+const PANEL =
+  "rounded-2xl border border-white/15 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_24px_60px_-24px_rgba(0,0,0,0.7)] backdrop-blur-xl";
+
+const LABEL = "mb-2 block text-sm font-medium text-slate-200";
+
+const INPUT =
+  "h-12 w-full rounded-lg border border-white/20 bg-black/30 px-3.5 text-base text-white placeholder:text-slate-400 outline-none transition-colors hover:border-white/35 focus:border-cyan-300 focus:ring-2 focus:ring-cyan-300/25 sm:text-sm";
+
+const SECONDARY_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`;
+
+const TEXT_BUTTON = `inline-flex min-h-[44px] items-center rounded text-sm font-medium text-cyan-200 underline decoration-cyan-200/40 underline-offset-4 hover:decoration-cyan-200 ${FOCUS_RING}`;
+
+const NOTICE_STYLES: Record<Notice["tone"], string> = {
+  success: "border-emerald-400/40 bg-[#0b2a26] text-emerald-100",
+  info: "border-cyan-400/40 bg-[#0b2733] text-cyan-100",
+  error: "border-rose-400/50 bg-[#33151f] text-rose-100",
+};
+
+function parseJson(text: string) {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 404 atau data kosong berarti struktur belum pernah disimpan. Kegagalan lain dilempar. */
+async function fetchStructure(): Promise<StructurePayload> {
+  const res = await fetch("/api/structure", { cache: "no-store" });
+  if (res.status === 404) return INITIAL_DATA;
+  if (!res.ok) throw new Error(`Struktur gagal dimuat (HTTP ${res.status}).`);
+  const text = await res.text();
+  const data = parseJson(text) as Partial<StructurePayload> | null;
+  if (text && !data) throw new Error("Jawaban server tidak bisa dibaca.");
+  return {
+    coreLeadership: data?.coreLeadership?.length
+      ? data.coreLeadership
+      : INITIAL_CORE_LEADERSHIP,
+    divisions: data?.divisions?.length ? data.divisions : INITIAL_DIVISIONS,
+  };
+}
+
+function applyDraft(
+  data: StructurePayload,
+  draft: Draft,
+  remove = false,
+): StructurePayload {
+  if (draft.kind === "core") {
+    return {
+      ...data,
+      coreLeadership: data.coreLeadership.map((item) =>
+        item.id === draft.officerId ? toOfficer(draft, item.id) : item,
+      ),
+    };
+  }
+  if (!data.divisions.some((div) => div.id === draft.divisionId)) {
+    throw new Error("Bidang ini sudah tidak ada. Muat ulang halaman.");
+  }
+  return {
+    ...data,
+    divisions: data.divisions.map((div) => {
+      if (div.id !== draft.divisionId) return div;
+      if (draft.kind === "division") {
+        return { ...div, name: draft.name.trim(), focus: draft.focus.trim() };
+      }
+      if (remove) {
+        return {
+          ...div,
+          officers: div.officers.filter((item) => item.id !== draft.officerId),
+        };
+      }
+      if (!draft.officerId) {
+        return {
+          ...div,
+          officers: [...div.officers, toOfficer(draft, `${div.id}-${Date.now()}`)],
+        };
+      }
+      return {
+        ...div,
+        officers: div.officers.map((item) =>
+          item.id === draft.officerId ? toOfficer(draft, item.id) : item,
+        ),
+      };
+    }),
+  };
+}
+
+function toOfficer(draft: Draft, id: string): Officer {
+  return {
+    id,
+    role: draft.role.trim(),
+    name: draft.name.trim(),
+    photoUrl: draft.photoUrl.trim() || undefined,
+  };
+}
+
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "HMS";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  if (parts.length < 2) return (parts[0] ?? "").slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-function OfficerAvatar({ officer, size = "md" }: { officer: Officer; size?: "sm" | "md" }) {
-  const dims = size === "md" ? "h-14 w-14 text-sm" : "h-11 w-11 text-xs";
-
+function Avatar({ officer, className }: { officer: Officer; className: string }) {
   if (officer.photoUrl) {
     return (
+      // eslint-disable-next-line @next/next/no-img-element
       <img
         src={officer.photoUrl}
-        alt={`${officer.role} - ${officer.name}`}
-        className={`${dims} shrink-0 rounded-2xl border border-cyan-400/35 object-cover ring-2 ring-cyan-500/20`}
+        alt=""
+        loading="lazy"
+        className={`shrink-0 rounded-xl bg-black/30 object-cover ${className}`}
       />
     );
   }
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex shrink-0 items-center justify-center rounded-xl border font-semibold ${
+        isFilled(officer)
+          ? "border-white/15 bg-black/25 text-white/85"
+          : "border-dashed border-white/30 text-slate-300"
+      } ${className}`}
+    >
+      {isFilled(officer) ? getInitials(officer.name) : "?"}
+    </span>
+  );
+}
 
+function OfficerName({ officer, className }: { officer: Officer; className: string }) {
+  return isFilled(officer) ? (
+    <p className={`break-words font-semibold text-white ${className}`}>{officer.name}</p>
+  ) : (
+    <p className={`text-slate-300 ${className}`}>Belum diisi</p>
+  );
+}
+
+/** Titik buhul, sama seperti pada jembatan di beranda. */
+function Joint({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`absolute h-3 w-3 rounded-full border-2 border-slate-200 bg-[#081018] ${className}`}
+    />
+  );
+}
+
+/** Latar yang sama dengan beranda dan dashboard. */
+function Backdrop() {
   return (
     <div
-      aria-label={`${officer.role} - ${officer.name}`}
-      className={`${dims} flex shrink-0 items-center justify-center rounded-2xl border border-cyan-400/30 bg-gradient-to-br from-cyan-500/15 via-indigo-500/15 to-slate-900 font-semibold tracking-wider text-cyan-200`}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 -z-10"
+      style={{
+        background:
+          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
+      }}
     >
-      {getInitials(officer.name)}
+      <svg
+        className="h-full w-full text-white/[0.13]"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+        stroke="currentColor"
+      >
+        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
+          <circle key={radius} cx="1180" cy="60" r={radius} />
+        ))}
+      </svg>
     </div>
   );
 }
 
-type EditTarget =
-  | { scope: "core"; officer: Officer }
-  | { scope: "division"; divisionId: string; divisionName: string; divisionFocus: string; officer: Officer };
-
 export default function StrukturPage() {
-  const { isSignedIn } = useAuth();
-  const { user } = useUser();
+  const { user, isSignedIn } = useUser();
+  const isAdmin = Boolean(
+    user?.emailAddresses.some(
+      (item) =>
+        item.emailAddress.trim().toLowerCase() === ADMIN_EMAIL &&
+        item.verification?.status === "verified",
+    ),
+  );
 
-  const userEmails = [
-    user?.primaryEmailAddress?.emailAddress,
-    ...(user?.emailAddresses?.map((e) => e.emailAddress) ?? []),
-  ]
-    .filter((v): v is string => Boolean(v))
-    .map((v) => v.trim().toLowerCase());
-  const isAdmin = Boolean(isSignedIn && userEmails.includes(ADMIN_EMAIL));
-
-  const [coreLeadership, setCoreLeadership] = useState<Officer[]>(INITIAL_CORE_LEADERSHIP);
-  const [divisions, setDivisions] = useState<DivisionItem[]>(INITIAL_DIVISIONS);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
-  const [roleInput, setRoleInput] = useState("");
-  const [nameInput, setNameInput] = useState("");
-  const [photoUrlInput, setPhotoUrlInput] = useState("");
-  const [focusInput, setFocusInput] = useState("");
+  const [data, setData] = useState<StructurePayload | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const busy = saving || uploading;
 
-  useEffect(() => {
-    let active = true;
-    fetch("/api/structure", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const raw = await res.text();
-        if (!raw) return null;
-        try {
-          return JSON.parse(raw) as Partial<StructurePayload>;
-        } catch {
-          return null;
-        }
-      })
-      .then((data) => {
-        if (!active || !data) return;
-        if (Array.isArray(data.coreLeadership) && data.coreLeadership.length > 0) {
-          setCoreLeadership(data.coreLeadership);
-        }
-        if (Array.isArray(data.divisions) && data.divisions.length > 0) {
-          setDivisions(data.divisions);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      setData(await fetchStructure());
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Struktur gagal dimuat.");
+    }
   }, []);
 
-  function openCoreEdit(officer: Officer) {
-    if (!isAdmin) return;
-    setFeedback(null);
-    setEditTarget({ scope: "core", officer });
-    setRoleInput(officer.role);
-    setNameInput(officer.name);
-    setPhotoUrlInput(officer.photoUrl ?? "");
-    setFocusInput("");
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const dialogOpen = isAdmin && draft !== null;
+  useEffect(() => {
+    if (dialogOpen) dialogRef.current?.showModal();
+  }, [dialogOpen]);
+
+  useEffect(() => {
+    if (!notice || notice.tone === "error") return;
+    const timer = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function openDraft(next: Partial<Draft> & Pick<Draft, "kind">) {
+    setFormError(null);
+    setNotice(null);
+    setDraft({ role: "", name: "", photoUrl: "", focus: "", ...next });
   }
 
-  function openDivisionEdit(div: DivisionItem, officer: Officer) {
-    if (!isAdmin) return;
-    setFeedback(null);
-    setEditTarget({
-      scope: "division",
-      divisionId: div.id,
-      divisionName: div.name,
-      divisionFocus: div.focus,
-      officer,
+  function openOfficer(officer: Officer, divisionId?: string) {
+    openDraft({
+      kind: divisionId ? "officer" : "core",
+      divisionId,
+      officerId: officer.id,
+      role: officer.role,
+      name: isFilled(officer) ? officer.name : "",
+      photoUrl: officer.photoUrl ?? "",
     });
-    setRoleInput(officer.role);
-    setNameInput(officer.name);
-    setPhotoUrlInput(officer.photoUrl ?? "");
-    setFocusInput(div.focus);
   }
 
-  async function handlePhotoUpload(file: File) {
-    if (!isAdmin) return;
+  const patchDraft = (patch: Partial<Draft>) =>
+    setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+
+  async function uploadPhoto(file: File | undefined) {
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type)) {
+      setFormError("Format foto harus JPG, PNG, atau WebP.");
+      return;
+    }
+    if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
+      setFormError(
+        `Ukuran foto ${(file.size / 1024 / 1024).toFixed(1)} MB. Maksimal ${MAX_PHOTO_MB} MB.`,
+      );
+      return;
+    }
     setUploading(true);
-    setFeedback(null);
+    setFormError(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "structure");
-
       const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const raw = await res.text();
-      const data = raw ? JSON.parse(raw) : {};
-      if (!res.ok || !data.url) {
-        setFeedback(data.error ?? `Gagal upload foto (HTTP ${res.status}).`);
-      } else {
-        setPhotoUrlInput(data.url);
-        setFeedback("Foto pengurus terunggah ke R2. Klik Simpan Perubahan.");
+      const result = parseJson(await res.text());
+      if (!res.ok || !result?.url) {
+        throw new Error(result?.error ?? `Gagal mengunggah foto (HTTP ${res.status}).`);
       }
+      patchDraft({ photoUrl: result.url });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Kesalahan upload foto.");
+      setFormError(
+        err instanceof Error ? err.message : "Kesalahan saat mengunggah foto.",
+      );
     } finally {
       setUploading(false);
     }
   }
 
-  async function handleSaveEdit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!isAdmin || !editTarget) return;
-
+  async function commit(remove = false) {
+    if (!isAdmin || !draft || busy) return;
+    if (
+      !remove &&
+      (!draft.name.trim() || (draft.kind !== "division" && !draft.role.trim()))
+    ) {
+      setFormError("Nama dan jabatan tidak boleh kosong.");
+      return;
+    }
     setSaving(true);
-    setFeedback(null);
-
-    const updatedOfficer: Officer = {
-      id: editTarget.officer.id,
-      role: roleInput.trim() || editTarget.officer.role,
-      name: nameInput.trim() || editTarget.officer.name,
-      photoUrl: photoUrlInput.trim() || undefined,
-    };
-
-    const nextCore =
-      editTarget.scope === "core"
-        ? coreLeadership.map((item) =>
-            item.id === editTarget.officer.id ? updatedOfficer : item
-          )
-        : coreLeadership;
-
-    const nextDivisions =
-      editTarget.scope === "division"
-        ? divisions.map((div) =>
-            div.id === editTarget.divisionId
-              ? {
-                  ...div,
-                  focus: focusInput.trim() || div.focus,
-                  officers: div.officers.map((item) =>
-                    item.id === editTarget.officer.id ? updatedOfficer : item
-                  ),
-                }
-              : div
-          )
-        : divisions;
-
-    setCoreLeadership(nextCore);
-    setDivisions(nextDivisions);
-
+    setFormError(null);
     try {
+      // Ambil data terbaru dulu agar perubahan dari perangkat lain tidak tertimpa.
+      const next = applyDraft(await fetchStructure(), draft, remove);
       const res = await fetch("/api/structure", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          coreLeadership: nextCore,
-          divisions: nextDivisions,
-        }),
+        body: JSON.stringify(next),
       });
-
       if (!res.ok) {
-        const raw = await res.text();
-        let data: { error?: string } = {};
-        if (raw) {
-          try {
-            data = JSON.parse(raw);
-          } catch {
-            data = { error: raw };
-          }
-        }
-        setFeedback(
-          data.error ??
-            "Perubahan tampil di sesi ini, namun endpoint /api/structure belum tersedia di server."
+        throw new Error(
+          parseJson(await res.text())?.error ??
+            `Perubahan belum tersimpan (HTTP ${res.status}). Coba lagi.`,
         );
-      } else {
-        setFeedback("Struktur pengurus berhasil disimpan.");
       }
-      setEditTarget(null);
+      setData(next);
+      setDraft(null);
+      setNotice({
+        tone: "success",
+        text: remove ? "Pengurus dihapus dari struktur." : "Struktur pengurus tersimpan.",
+      });
     } catch (err) {
-      setFeedback(
-        err instanceof Error
-          ? `Perubahan lokal diterapkan (${err.message}).`
-          : "Perubahan lokal diterapkan."
-      );
-      setEditTarget(null);
+      setFormError(err instanceof Error ? err.message : "Kesalahan jaringan.");
     } finally {
       setSaving(false);
     }
   }
 
+  const [chair, ...deputies] = data?.coreLeadership ?? [];
+
+  // BPH biasanya berisi orang yang sama dengan pimpinan inti. Pengunjung hanya melihatnya
+  // bila ada nama yang belum tampil di atas; admin selalu melihatnya.
+  const coreNames = new Set(data?.coreLeadership.map((o) => o.name.trim().toLowerCase()));
+  const divisions = (data?.divisions ?? []).filter(
+    (div) =>
+      isAdmin ||
+      div.id !== "bph" ||
+      div.officers.some(
+        (o) => isFilled(o) && !coreNames.has(o.name.trim().toLowerCase()),
+      ),
+  );
+
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#060913] px-4 py-8 text-slate-100 sm:px-6">
-      <style>{`
-        @keyframes hmsFadeUp {
-          from {
-            opacity: 0;
-            transform: translateY(18px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        @keyframes hmsFloatSlow {
-          0%, 100% {
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-          50% {
-            transform: translate3d(0, -18px, 0) scale(1.04);
-          }
-        }
-        @keyframes hmsPulseRing {
-          0%, 100% {
-            opacity: 0.55;
-            transform: scale(1);
-          }
-          50% {
-            opacity: 1;
-            transform: scale(1.35);
-          }
-        }
-        .hms-fade-up {
-          animation: hmsFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-        .hms-float {
-          animation: hmsFloatSlow 11s ease-in-out infinite;
-        }
-        .hms-pulse-dot {
-          animation: hmsPulseRing 2.6s ease-in-out infinite;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .hms-fade-up,
-          .hms-float,
-          .hms-pulse-dot {
-            animation: none !important;
-          }
-        }
-      `}</style>
+    <div className="relative isolate min-h-screen bg-[#081018] text-slate-100">
+      <Backdrop />
 
-      {/* Multi-layered editorial ambient mesh */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="hms-float absolute -top-44 left-1/2 h-[26rem] w-[52rem] -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-500/18 via-indigo-500/18 to-fuchsia-500/12 blur-3xl" />
-        <div
-          className="hms-float absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-emerald-500/12 blur-3xl"
-          style={{ animationDelay: "-4s" }}
-        />
-        <div
-          className="absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.65) 1px, transparent 0)",
-            backgroundSize: "24px 24px",
-          }}
-        />
-      </div>
-
-      <div className="relative mx-auto max-w-5xl space-y-6">
-        <header className="hms-fade-up relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-2xl shadow-black/40 backdrop-blur-xl">
+      <div className="pointer-events-none fixed inset-x-4 top-4 z-50 flex justify-end sm:left-auto sm:right-6 sm:top-20 sm:w-96">
+        {notice && (
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-200">
-                <span className="hms-pulse-dot h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                HMS UNTAG Samarinda
-              </div>
-              <h1 className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-xl font-bold tracking-tight text-transparent sm:text-2xl">
-                Struktur Organisasi HMS
-              </h1>
-              <p className="text-xs text-slate-400 sm:text-sm">
-                Direktori bidang, posisi pengurus, dan fungsi kepengurusan
-              </p>
-            </div>
-
-            <nav className="flex flex-wrap items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/65 p-1 text-xs sm:text-sm">
-              <Link
-                href="/"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Beranda
-              </Link>
-              <Link
-                href="/anggota"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Anggota
-              </Link>
-              <Link
-                href="/berita"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Berita
-              </Link>
-              {isSignedIn ? (
-                <>
-                  <Link
-                    href="/dashboard"
-                    className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-                  >
-                    Dashboard
-                  </Link>
-                  <div className="ml-0.5 flex items-center rounded-full border border-cyan-400/30 bg-slate-900 p-0.5">
-                    <UserButton />
-                  </div>
-                </>
-              ) : (
-                <Link
-                  href="/dashboard"
-                  className="rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-3.5 py-1.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.98]"
-                >
-                  Portal Anggota
-                </Link>
-              )}
-            </nav>
-          </div>
-        </header>
-
-        {feedback && (
-          <div className="rounded-2xl border border-cyan-400/30 bg-cyan-500/10 px-4 py-3 text-xs text-cyan-100 backdrop-blur-md">
-            {feedback}
+            role={notice.tone === "error" ? "alert" : "status"}
+            className={`pointer-events-auto flex w-full items-center gap-3 rounded-xl border py-2 pl-4 pr-2 text-sm shadow-2xl shadow-black/60 ${NOTICE_STYLES[notice.tone]}`}
+          >
+            <p className="min-w-0 flex-1 break-words">{notice.text}</p>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className={`min-h-[44px] rounded-lg px-3 font-medium hover:bg-white/10 ${FOCUS_RING}`}
+            >
+              Tutup
+            </button>
           </div>
         )}
+      </div>
 
-        {/* Pimpinan Inti */}
-        <section
-          className="hms-fade-up space-y-3"
-          style={{ animationDelay: "90ms" }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">
-              Pimpinan Inti Himpunan
+      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+          <Link
+            href="/"
+            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
+          >
+            HMS UNTAG Samarinda
+          </Link>
+          <nav
+            aria-label="Navigasi utama"
+            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
+          >
+            {NAV_LINKS.map((item) => {
+              const current = item.href === "/struktur";
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm transition-colors hover:bg-white/10 hover:text-white ${
+                    current ? "font-semibold text-white" : "text-slate-200"
+                  } ${FOCUS_RING}`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="ml-auto flex items-center gap-3">
+            <Link href="/dashboard" className={SECONDARY_BUTTON}>
+              {isSignedIn ? "Dashboard" : "Portal Anggota"}
+            </Link>
+            {isSignedIn && <UserButton />}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 sm:pb-28 sm:pt-14">
+        <h1 className="text-balance text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
+          Struktur organisasi
+        </h1>
+        <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-200">
+          Susunan pimpinan dan bidang kepengurusan HMS UNTAG Samarinda.
+          {PERIOD && ` ${PERIOD}.`}
+        </p>
+        {isAdmin && data && (
+          <p className="mt-4 text-sm text-cyan-200">
+            Anda masuk sebagai admin. Tombol ubah hanya terlihat oleh Anda.
+          </p>
+        )}
+
+        {loadError ? (
+          <div role="alert" className={`mt-10 max-w-xl p-6 ${PANEL}`}>
+            <h2 className="text-lg font-semibold text-white">
+              Struktur belum bisa ditampilkan
             </h2>
-            <span className="text-xs text-slate-400">
-              {isAdmin ? `Mode Admin · ${ADMIN_EMAIL}` : "Periode Kepengurusan"}
-            </span>
-          </div>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {coreLeadership.map((leader) => (
-              <article
-                key={leader.id}
-                className="group relative flex flex-col justify-between gap-3 overflow-hidden rounded-3xl border border-white/10 bg-slate-900/65 p-4 shadow-xl shadow-black/30 backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-cyan-400/35"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/0 to-transparent transition duration-300 group-hover:via-cyan-400/60"
-                />
-                <div className="flex items-center gap-3.5">
-                  <OfficerAvatar officer={leader} size="md" />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-300">
-                      {leader.role}
-                    </p>
-                    <p className="truncate text-sm font-semibold text-white">
-                      {leader.name}
-                    </p>
-                  </div>
-                </div>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => openCoreEdit(leader)}
-                    className="w-full rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-semibold text-cyan-100 transition hover:bg-cyan-500/20"
-                  >
-                    Edit Posisi
-                  </button>
-                )}
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* Bidang & Anggota */}
-        <section
-          className="hms-fade-up grid gap-4 md:grid-cols-2"
-          style={{ animationDelay: "160ms" }}
-        >
-          {divisions.map((div, idx) => (
-            <section
-              key={div.id}
-              style={{ animationDelay: `${180 + idx * 70}ms` }}
-              className="hms-fade-up group relative flex flex-col justify-between space-y-4 overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-2xl shadow-black/30 backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-cyan-400/35"
+            <p className="mt-2 text-sm text-slate-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className={`mt-5 ${SECONDARY_BUTTON}`}
             >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/0 to-transparent transition duration-300 group-hover:via-cyan-400/60"
-              />
-              <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-cyan-200">{div.name}</h2>
-                <p className="text-sm leading-relaxed text-slate-300">{div.focus}</p>
-              </div>
-
-              <div className="grid gap-2.5 border-t border-white/10 pt-3.5 sm:grid-cols-2">
-                {div.officers.map((officer) => (
-                  <div
-                    key={officer.id}
-                    className="flex flex-col justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/65 p-2.5 transition hover:border-cyan-400/25"
-                  >
-                    <div className="flex items-center gap-3">
-                      <OfficerAvatar officer={officer} size="sm" />
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                          {officer.role}
-                        </p>
-                        <p className="truncate text-xs font-medium text-white">
-                          {officer.name}
-                        </p>
-                      </div>
-                    </div>
+              Muat ulang
+            </button>
+          </div>
+        ) : !data ? (
+          <div role="status" className="mt-12 space-y-10">
+            <span className="sr-only">Memuat struktur...</span>
+            <div className="mx-auto h-40 max-w-md rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+            <div className="h-28 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+            <div className="h-56 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+          </div>
+        ) : (
+          <>
+            {/* Bagan pimpinan: garis penghubung digambar dengan elemen CSS */}
+            <section aria-labelledby="pimpinan-judul" className="mt-12">
+              <h2 id="pimpinan-judul" className="sr-only">
+                Pimpinan inti
+              </h2>
+              {chair && (
+                <article
+                  className={`relative mx-auto flex max-w-md items-center gap-5 p-5 ${PANEL}`}
+                >
+                  <Avatar
+                    officer={chair}
+                    className="h-28 w-28 text-4xl sm:h-36 sm:w-36"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-cyan-200">{chair.role}</p>
+                    <OfficerName
+                      officer={chair}
+                      className="mt-1 text-xl leading-snug sm:text-2xl"
+                    />
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={() => openDivisionEdit(div, officer)}
-                        className="rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/20"
+                        aria-label={`Ubah ${chair.role}`}
+                        onClick={() => openOfficer(chair)}
+                        className={TEXT_BUTTON}
                       >
-                        Edit Pengurus
+                        Ubah
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </section>
-      </div>
-
-      {isAdmin && editTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-white/15 bg-slate-900/95 p-6 shadow-2xl">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent"
-            />
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                  Admin Panel · {ADMIN_EMAIL}
-                </p>
-                <h2 className="text-lg font-bold text-white">
-                  {editTarget.scope === "core"
-                    ? "Edit Pimpinan Inti"
-                    : `Edit ${editTarget.divisionName}`}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditTarget(null)}
-                className="rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/15 hover:text-white"
-              >
-                Tutup
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                  Jabatan / Posisi
-                </label>
-                <input
-                  required
-                  value={roleInput}
-                  onChange={(e) => setRoleInput(e.target.value)}
-                  className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                  Nama Pengurus
-                </label>
-                <input
-                  required
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                />
-              </div>
-
-              {editTarget.scope === "division" && (
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                    Fokus Bidang
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={focusInput}
-                    onChange={(e) => setFocusInput(e.target.value)}
-                    className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                  />
-                </div>
+                  {deputies.length > 0 && (
+                    <Joint className="-bottom-1.5 left-1/2 -translate-x-1/2" />
+                  )}
+                </article>
               )}
 
-              <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-950/65 p-3.5">
-                <label className="block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                  Foto Pengurus (Upload R2 atau URL)
-                </label>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={uploading}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handlePhotoUpload(file);
-                    e.target.value = "";
-                  }}
-                  className="text-xs text-slate-300 file:mr-3 file:cursor-pointer file:rounded-xl file:border file:border-cyan-400/30 file:bg-cyan-500/15 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-cyan-100"
-                />
-                <input
-                  value={photoUrlInput}
-                  onChange={(e) => setPhotoUrlInput(e.target.value)}
-                  placeholder="https://... (opsional)"
-                  className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-600 outline-none focus:border-cyan-400/70"
-                />
-                {uploading && (
-                  <p className="text-xs text-cyan-300">Mengunggah foto...</p>
-                )}
-              </div>
+              {deputies.length > 0 && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="mx-auto hidden h-8 w-0.5 bg-slate-300/70 md:block"
+                  />
+                  <ul
+                    className="md:grid md:grid-cols-[repeat(var(--n),minmax(0,1fr))] md:gap-6"
+                    style={{ "--n": deputies.length } as React.CSSProperties}
+                  >
+                    {deputies.map((officer, i) => (
+                      <li
+                        key={officer.id}
+                        className="relative mx-auto max-w-md pt-8 md:mx-0 md:max-w-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-1/2 top-0 h-8 w-0.5 -translate-x-1/2 bg-slate-300/70"
+                        />
+                        {deputies.length > 1 && (
+                          <span
+                            aria-hidden="true"
+                            className={`absolute top-0 hidden h-0.5 bg-slate-300/70 md:block ${
+                              i === 0 ? "left-1/2" : "-left-3"
+                            } ${i === deputies.length - 1 ? "right-1/2" : "-right-3"}`}
+                          />
+                        )}
+                        <article
+                          className={`relative flex items-center md:h-full gap-4 p-4 ${PANEL}`}
+                        >
+                          <Joint className="-top-1.5 left-1/2 -translate-x-1/2" />
+                          <Avatar officer={officer} className="h-20 w-20 text-2xl" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-cyan-200">
+                              {officer.role}
+                            </p>
+                            <OfficerName
+                              officer={officer}
+                              className="mt-0.5 text-base leading-snug"
+                            />
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                aria-label={`Ubah ${officer.role}`}
+                                onClick={() => openOfficer(officer)}
+                                className={TEXT_BUTTON}
+                              >
+                                Ubah
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+            <section aria-labelledby="bidang-judul" className="mt-20 sm:mt-24">
+              <h2
+                id="bidang-judul"
+                className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+              >
+                Bidang kepengurusan
+              </h2>
+              <ul className="mt-6 space-y-6">
+                {divisions.map((div, i) => {
+                  const officers = isAdmin ? div.officers : div.officers.filter(isFilled);
+                  return (
+                    <li key={div.id} className="relative pl-7 sm:pl-10">
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-[5px] w-0.5 bg-slate-300/70 ${
+                          i === 0 ? "top-9" : "top-0"
+                        } ${i === divisions.length - 1 ? (i === 0 ? "hidden" : "h-9") : "-bottom-6"}`}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-1.5 top-9 h-0.5 w-[22px] bg-slate-300/70 sm:w-[34px]"
+                      />
+                      <Joint className="left-0 top-[31px]" />
+
+                      <article
+                        className={`grid gap-x-10 gap-y-6 p-5 sm:p-6 lg:grid-cols-[1fr_1.7fr] ${PANEL}`}
+                      >
+                        <div>
+                          <h3 className="text-xl font-semibold leading-snug text-white">
+                            {div.name}
+                          </h3>
+                          <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-300">
+                            {div.focus}
+                          </p>
+                          {isAdmin && (
+                            <div className="mt-2 flex flex-wrap gap-x-5">
+                              <button
+                                type="button"
+                                aria-label={`Ubah bidang ${div.name}`}
+                                onClick={() =>
+                                  openDraft({
+                                    kind: "division",
+                                    divisionId: div.id,
+                                    name: div.name,
+                                    focus: div.focus,
+                                  })
+                                }
+                                className={TEXT_BUTTON}
+                              >
+                                Ubah bidang
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Tambah pengurus ${div.name}`}
+                                onClick={() =>
+                                  openDraft({
+                                    kind: "officer",
+                                    divisionId: div.id,
+                                    role: "Anggota Bidang",
+                                  })
+                                }
+                                className={TEXT_BUTTON}
+                              >
+                                Tambah pengurus
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {officers.length === 0 ? (
+                          <p className="text-base text-slate-300">
+                            Susunan pengurus belum diisi.
+                          </p>
+                        ) : (
+                          <ul className="grid content-start gap-x-8 gap-y-5 sm:grid-cols-2">
+                            {officers.map((officer) => (
+                              <li
+                                key={officer.id}
+                                className="flex min-w-0 items-center gap-4"
+                              >
+                                <Avatar
+                                  officer={officer}
+                                  className="h-14 w-14 text-base"
+                                />
+                                <div className="min-w-0">
+                                  <OfficerName
+                                    officer={officer}
+                                    className="text-base leading-snug"
+                                  />
+                                  <p className="mt-0.5 break-words text-sm text-slate-300">
+                                    {officer.role}
+                                  </p>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Ubah ${officer.name}`}
+                                      onClick={() => openOfficer(officer, div.id)}
+                                      className={TEXT_BUTTON}
+                                    >
+                                      Ubah
+                                    </button>
+                                  )}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </article>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </>
+        )}
+      </main>
+
+      <footer className="border-t border-white/15 bg-black/20">
+        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-300 sm:px-6">
+          <p className="font-semibold text-white">Himpunan Mahasiswa Sipil</p>
+          <p className="mt-1">Universitas 17 Agustus 1945 Samarinda</p>
+        </div>
+      </footer>
+
+      {isAdmin && draft && (
+        <dialog
+          ref={dialogRef}
+          aria-labelledby="dialog-judul"
+          onCancel={(e) => {
+            e.preventDefault();
+            if (!busy) setDraft(null);
+          }}
+          className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-white/20 bg-[#0f212c] p-0 text-slate-100 shadow-2xl backdrop:bg-black/70"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void commit();
+            }}
+            className="space-y-5 p-5 sm:p-6"
+          >
+            <h2 id="dialog-judul" className="text-xl font-semibold text-white">
+              {draft.kind === "division"
+                ? "Ubah bidang"
+                : draft.officerId
+                  ? "Ubah pengurus"
+                  : "Tambah pengurus"}
+            </h2>
+
+            <div>
+              <label htmlFor="draft-name" className={LABEL}>
+                {draft.kind === "division" ? "Nama bidang" : "Nama pengurus"}
+              </label>
+              <input
+                id="draft-name"
+                required
+                autoComplete="off"
+                value={draft.name}
+                onChange={(e) => patchDraft({ name: e.target.value })}
+                className={INPUT}
+              />
+            </div>
+
+            {draft.kind === "division" ? (
+              <div>
+                <label htmlFor="draft-focus" className={LABEL}>
+                  Fokus bidang
+                </label>
+                <textarea
+                  id="draft-focus"
+                  rows={3}
+                  value={draft.focus}
+                  onChange={(e) => patchDraft({ focus: e.target.value })}
+                  className={`${INPUT} h-auto py-3`}
+                />
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label htmlFor="draft-role" className={LABEL}>
+                    Jabatan
+                  </label>
+                  <input
+                    id="draft-role"
+                    required
+                    autoComplete="off"
+                    value={draft.role}
+                    onChange={(e) => patchDraft({ role: e.target.value })}
+                    className={INPUT}
+                  />
+                </div>
+                <div>
+                  <p className={LABEL}>Foto</p>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <Avatar
+                      officer={{
+                        id: "draft",
+                        role: draft.role,
+                        name: draft.name,
+                        photoUrl: draft.photoUrl,
+                      }}
+                      className="h-20 w-20 text-2xl"
+                    />
+                    <div>
+                      <div className="flex flex-wrap gap-3">
+                        <label
+                          className={`relative inline-flex min-h-[44px] items-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cyan-300 ${
+                            busy
+                              ? "cursor-not-allowed opacity-60"
+                              : "cursor-pointer hover:bg-white/15"
+                          }`}
+                        >
+                          {uploading
+                            ? "Mengunggah..."
+                            : draft.photoUrl
+                              ? "Ganti foto"
+                              : "Unggah foto"}
+                          <input
+                            id="draft-photo"
+                            type="file"
+                            accept={PHOTO_TYPES.join(",")}
+                            disabled={busy}
+                            onChange={(e) => {
+                              void uploadPhoto(e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                        {draft.photoUrl && !busy && (
+                          <button
+                            type="button"
+                            onClick={() => patchDraft({ photoUrl: "" })}
+                            className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-slate-200 hover:bg-white/10 ${FOCUS_RING}`}
+                          >
+                            Hapus foto
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-2 text-sm text-slate-300">
+                        JPG, PNG, atau WebP, maksimal {MAX_PHOTO_MB} MB.
+                      </p>
+                    </div>
+                  </div>
+                  <label htmlFor="draft-url" className={`mt-4 ${LABEL}`}>
+                    Atau tautan foto (opsional)
+                  </label>
+                  <input
+                    id="draft-url"
+                    inputMode="url"
+                    autoComplete="off"
+                    value={draft.photoUrl}
+                    onChange={(e) => patchDraft({ photoUrl: e.target.value })}
+                    placeholder="https://..."
+                    className={INPUT}
+                  />
+                </div>
+              </>
+            )}
+
+            {formError && (
+              <p
+                role="alert"
+                className={`rounded-lg border px-4 py-3 text-sm ${NOTICE_STYLES.error}`}
+              >
+                {formError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/15 pt-5">
+              {draft.kind === "officer" && draft.officerId && (
                 <button
                   type="button"
-                  onClick={() => setEditTarget(null)}
-                  className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(`Hapus ${draft.name || "posisi ini"} dari struktur?`)
+                    ) {
+                      void commit(true);
+                    }
+                  }}
+                  className={`mr-auto min-h-[44px] rounded-lg px-3 text-sm font-medium text-rose-200 hover:bg-rose-400/15 disabled:opacity-60 ${FOCUS_RING}`}
                 >
-                  Batal
+                  Hapus
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving || uploading}
-                  className="rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:opacity-50"
-                >
-                  {saving ? "Menyimpan..." : "Simpan Perubahan"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDraft(null)}
+                className={SECONDARY_BUTTON}
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className={`min-h-[44px] rounded-lg bg-white px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+              >
+                {saving ? "Menyimpan..." : "Simpan"}
+              </button>
+            </div>
+          </form>
+        </dialog>
       )}
-    </main>
+    </div>
   );
 }
