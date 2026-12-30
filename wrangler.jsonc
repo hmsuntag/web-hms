@@ -8,7 +8,7 @@
     "directory": ".open-next/assets"
   },
   "vars": {
-    "EMAIL_FROM": "HMS UNTAG Samarinda <onboarding@resend.dev>",
+    "EMAIL_FROM": "HMS UNTAG Samarinda <noreply@hmsuntagsmd.my.id>",
     "NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL": "/dashboard",
     "NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL": "/dashboard",
     "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuaG1zdW50YWdzbWQubXkuaWQk",

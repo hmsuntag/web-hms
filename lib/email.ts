@@ -34,7 +34,7 @@ export async function sendVerificationCodeEmail(params: {
   name?: string;
 }): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
   const client = getResendClient();
-  const from = process.env.EMAIL_FROM || "HMS UNTAG Samarinda <onboarding@resend.dev>";
+  const from = process.env.EMAIL_FROM || "HMS UNTAG Samarinda <noreply@hmsuntagsmd.my.id>";
 
   if (!client) {
     return { ok: false, skipped: true, error: "RESEND_API_KEY belum dikonfigurasi." };
