@@ -1,6 +1,12 @@
 import crypto from "crypto";
 import { Resend } from "resend";
 
+export const OTP_PURPOSE = "verify";
+export const MAX_ATTEMPTS = 5;
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
 let resendClient: Resend | null = null;
 
 function getResendClient() {
@@ -44,7 +50,7 @@ export async function sendVerificationCodeEmail(params: {
       html: `
         <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #111;">
           <h2 style="margin-bottom: 8px;">Verifikasi Portal HMS UNTAG Samarinda</h2>
-          <p>Halo ${recipientName},</p>
+          <p>Halo ${escapeHtml(recipientName)},</p>
           <p>Gunakan kode berikut untuk verifikasi:</p>
           <div style="font-size: 28px; font-weight: 700; letter-spacing: 6px; padding: 12px 16px; background: #f4f4f5; display: inline-block; border-radius: 8px;">
             ${params.code}
@@ -59,7 +65,10 @@ export async function sendVerificationCodeEmail(params: {
     if (error) return { ok: false, error: error.message };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Gagal mengirim email." };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Gagal mengirim email.",
+    };
   }
 }
 

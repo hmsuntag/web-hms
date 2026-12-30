@@ -1,107 +1,87 @@
 import { NextResponse } from "next/server";
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, lt } from "drizzle-orm";
 import { db } from "@/db";
-import { members } from "@/db/schema";
+import { emailVerificationCodes, members } from "@/db/schema";
+import { alamatGambarSah, emailUtama, galat, gagal } from "@/lib/admin";
+import { periksaAnggota } from "@/lib/anggota";
+import { MAX_ATTEMPTS, OTP_PURPOSE } from "@/lib/email";
+
+export const dynamic = "force-dynamic";
+
+const milik = (userId: string) =>
+  db.select().from(members).where(eq(members.clerkUserId, userId)).limit(1);
+
+/** Bukti dari server bahwa OTP untuk email ini pernah dimasukkan dengan benar. */
+async function otpBerhasil(email: string) {
+  const [row] = await db
+    .select({ id: emailVerificationCodes.id })
+    .from(emailVerificationCodes)
+    .where(
+      and(
+        eq(emailVerificationCodes.email, email),
+        eq(emailVerificationCodes.purpose, OTP_PURPOSE),
+        isNotNull(emailVerificationCodes.consumedAt),
+        // Kode yang hangus karena terlalu banyak salah punya attempts = MAX_ATTEMPTS.
+        lt(emailVerificationCodes.attempts, MAX_ATTEMPTS),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
 
 export async function GET() {
   try {
     const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const rows = await db
-      .select()
-      .from(members)
-      .where(eq(members.clerkUserId, userId))
-      .limit(1);
-
-    return NextResponse.json({ member: rows[0] ?? null });
-  } catch (err) {
-    console.error("GET /api/members error:", err);
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Database error" },
-      { status: 500 }
-    );
+    if (!userId) return gagal("Silakan masuk terlebih dahulu.", 401);
+    const [member] = await milik(userId);
+    return NextResponse.json({ member: member ?? null });
+  } catch (error) {
+    return galat("GET /api/members", error, "Biodata belum bisa dimuat.");
   }
 }
 
 export async function POST(req: Request) {
   try {
-    const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const user = await currentUser();
-    const email =
-      user?.primaryEmailAddress?.emailAddress?.trim() || `${userId}@clerk.local`;
+    if (!user) return gagal("Silakan masuk terlebih dahulu.", 401);
+    const email = emailUtama(user);
+    if (!email) return gagal("Akun Anda belum memiliki email utama.", 400);
 
-    const body = await req.json();
-    const fullName = String(body.fullName ?? "").trim();
-    const nim = String(body.nim ?? "").trim();
-    const angkatan = String(body.angkatan ?? body.batchYear ?? "").trim();
-    const divisiInput = String(body.divisi ?? body.division ?? "").trim();
-    const divisi = divisiInput || "Anggota Biasa";
-    const rawStatus = String(body.status ?? "Aktif").trim();
-    const status = rawStatus === "Alumni" ? "Alumni" : "Aktif";
+    const body = await req.json().catch(() => null);
+    const hasil = periksaAnggota(body);
+    if (!hasil.data) return gagal(hasil.error, 400);
+
+    const [existing] = await milik(user.id);
+
+    // Kolom avatarUrl kosong berarti foto dihapus; tidak dikirim berarti tidak berubah.
     const avatarUrl =
-      typeof body.avatarUrl === "string" && body.avatarUrl.trim()
-        ? body.avatarUrl.trim()
-        : null;
+      typeof body.avatarUrl === "string"
+        ? body.avatarUrl.trim() || null
+        : (existing?.avatarUrl ?? null);
+    if (avatarUrl && avatarUrl !== existing?.avatarUrl && !alamatGambarSah(avatarUrl))
+      return gagal("Alamat foto tidak valid.", 400);
 
-    if (!fullName || !nim || !angkatan) {
-      return NextResponse.json(
-        { error: "Nama lengkap, NIM, dan angkatan wajib diisi." },
-        { status: 400 }
-      );
-    }
+    // Status verifikasi ditentukan server. emailVerified dari browser diabaikan.
+    const sudah =
+      existing?.emailVerified && existing.email.trim().toLowerCase() === email;
+    if (!sudah && !(await otpBerhasil(email)))
+      return gagal(`Verifikasi OTP untuk ${email} terlebih dahulu.`, 403);
 
-    const existing = await db
-      .select()
-      .from(members)
-      .where(eq(members.clerkUserId, userId))
-      .limit(1);
-
-    if (existing.length > 0) {
-      const [updated] = await db
-        .update(members)
-        .set({
-          fullName,
-          nim,
-          angkatan,
-          divisi,
-          status,
-          avatarUrl: avatarUrl ?? existing[0].avatarUrl,
-          email,
-        })
-        .where(eq(members.clerkUserId, userId))
-        .returning();
-
-      return NextResponse.json({ member: updated });
-    }
-
-    const [created] = await db
+    const values = {
+      ...hasil.data,
+      avatarUrl,
+      email,
+      emailVerified: true,
+      emailVerifiedAt: (sudah && existing?.emailVerifiedAt) || new Date(),
+    };
+    const [member] = await db
       .insert(members)
-      .values({
-        clerkUserId: userId,
-        email,
-        fullName,
-        nim,
-        angkatan,
-        divisi,
-        status,
-        avatarUrl,
-      })
+      .values({ clerkUserId: user.id, ...values })
+      .onConflictDoUpdate({ target: members.clerkUserId, set: values })
       .returning();
-
-    return NextResponse.json({ member: created }, { status: 201 });
-  } catch (err) {
-    console.error("POST /api/members error:", err);
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Database error" },
-      { status: 500 }
-    );
+    return NextResponse.json({ member }, { status: existing ? 200 : 201 });
+  } catch (error) {
+    return galat("POST /api/members", error, "Server gagal menyimpan biodata.");
   }
 }

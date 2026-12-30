@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentUser } from "@clerk/nextjs/server";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
 import { emailVerificationCodes } from "@/db/schema";
+import { emailUtama, galat, gagal } from "@/lib/admin";
 import {
+  OTP_PURPOSE,
   generateVerificationCode,
   hashVerificationCode,
   sendVerificationCodeEmail,
@@ -13,18 +16,20 @@ const TTL_MINUTES = 10;
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const email = String(body?.email || "").trim().toLowerCase();
-    const name = String(body?.name || "").trim() || undefined;
-    const rawPurpose = String(body?.purpose || "verify").trim().toLowerCase();
-    const purpose = /^[a-z0-9_-]{1,32}$/.test(rawPurpose) ? rawPurpose : "verify";
-
-    if (!email || !email.includes("@")) {
-      return NextResponse.json(
-        { error: "Email tidak valid." },
-        { status: 400 }
-      );
-    }
+    // Kode hanya dikirim ke email akun yang sedang masuk, supaya API ini tidak bisa
+    // dipakai mengirim email atas nama HMS ke orang lain.
+    const user = await currentUser();
+    if (!user) return gagal("Silakan masuk terlebih dahulu.", 401);
+    const email = emailUtama(user);
+    if (!email) return gagal("Akun Anda belum memiliki email utama.", 400);
+    const body = await req.json().catch(() => null);
+    const diminta = String(body?.email ?? "")
+      .trim()
+      .toLowerCase();
+    if (diminta && diminta !== email)
+      return gagal(`Kode hanya bisa dikirim ke email akun Anda (${email}).`, 400);
+    const name = user.fullName ?? undefined;
+    const purpose = OTP_PURPOSE;
 
     const now = new Date();
     const cooldownCutoff = new Date(now.getTime() - COOLDOWN_SECONDS * 1000);
@@ -36,18 +41,20 @@ export async function POST(req: NextRequest) {
         and(
           eq(emailVerificationCodes.email, email),
           eq(emailVerificationCodes.purpose, purpose),
-          gt(emailVerificationCodes.createdAt, cooldownCutoff)
-        )
+          gt(emailVerificationCodes.createdAt, cooldownCutoff),
+        ),
       )
       .orderBy(desc(emailVerificationCodes.createdAt))
       .limit(1);
 
     if (recent) {
-      const elapsedSec = Math.floor((now.getTime() - new Date(recent.createdAt).getTime()) / 1000);
+      const elapsedSec = Math.floor(
+        (now.getTime() - new Date(recent.createdAt).getTime()) / 1000,
+      );
       const retryAfterSeconds = Math.max(1, COOLDOWN_SECONDS - elapsedSec);
       return NextResponse.json(
         { error: "Tunggu sebelum meminta kode baru.", retryAfterSeconds },
-        { status: 429 }
+        { status: 429 },
       );
     }
 
@@ -74,20 +81,22 @@ export async function POST(req: NextRequest) {
           .delete(emailVerificationCodes)
           .where(eq(emailVerificationCodes.id, inserted.id));
       }
-      return NextResponse.json(
-        { error: result.error || "Gagal mengirim email.", skipped: result.skipped ?? false },
-        { status: result.skipped ? 503 : 500 }
+      return galat(
+        "Kirim OTP",
+        result.error,
+        "Email kode verifikasi gagal dikirim. Hubungi pengurus HMS.",
       );
     }
 
     return NextResponse.json(
-      { ok: true, expiresInSeconds: TTL_MINUTES * 60, message: "Kode verifikasi terkirim." },
-      { status: 200 }
+      {
+        ok: true,
+        expiresInSeconds: TTL_MINUTES * 60,
+        message: "Kode verifikasi terkirim.",
+      },
+      { status: 200 },
     );
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Terjadi kesalahan." },
-      { status: 500 }
-    );
+    return galat("POST /api/auth/send-code", err, "Kode verifikasi gagal dibuat.");
   }
 }

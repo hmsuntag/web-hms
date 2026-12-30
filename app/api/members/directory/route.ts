@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
+import { currentUser } from "@clerk/nextjs/server";
 import { and, desc, eq, ilike, or } from "drizzle-orm";
 import { db } from "@/db";
 import { members } from "@/db/schema";
+import { adalahAdmin, galat } from "@/lib/admin";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
@@ -10,6 +14,8 @@ export async function GET(req: Request) {
     const status = (searchParams.get("status") ?? "Semua").trim();
     const angkatan = (searchParams.get("angkatan") ?? "").trim();
 
+    // NIM adalah data pribadi: hanya admin yang menerima dan bisa mencarinya.
+    const admin = adalahAdmin(await currentUser());
     const conditions = [];
 
     if (status === "Aktif" || status === "Alumni") {
@@ -21,14 +27,14 @@ export async function GET(req: Request) {
     }
 
     if (q) {
-      const pattern = `%${q}%`;
+      const pattern = `%${q.slice(0, 100).replace(/[\\%_]/g, "\\$&")}%`;
       conditions.push(
         or(
           ilike(members.fullName, pattern),
-          ilike(members.nim, pattern),
+          admin ? ilike(members.nim, pattern) : undefined,
           ilike(members.angkatan, pattern),
-          ilike(members.divisi, pattern)
-        )
+          ilike(members.divisi, pattern),
+        ),
       );
     }
 
@@ -36,11 +42,10 @@ export async function GET(req: Request) {
       .select({
         id: members.id,
         fullName: members.fullName,
-        nim: members.nim,
+        ...(admin ? { nim: members.nim } : {}),
         angkatan: members.angkatan,
         divisi: members.divisi,
         status: members.status,
-        avatarUrl: members.avatarUrl,
       })
       .from(members)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -54,7 +59,7 @@ export async function GET(req: Request) {
       .from(members);
 
     const angkatanList = Array.from(
-      new Set(allRows.map((r) => r.angkatan).filter(Boolean))
+      new Set(allRows.map((r) => r.angkatan).filter(Boolean)),
     ).sort((a, b) => b.localeCompare(a));
 
     const counts = {
@@ -69,10 +74,6 @@ export async function GET(req: Request) {
       counts,
     });
   } catch (err) {
-    console.error("GET /api/members/directory error:", err);
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Database error" },
-      { status: 500 }
-    );
+    return galat("GET /api/members/directory", err, "Data anggota belum bisa dimuat.");
   }
 }

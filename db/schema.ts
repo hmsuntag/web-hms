@@ -1,4 +1,12 @@
-import { pgTable, serial, text, integer, timestamp, boolean, index } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  timestamp,
+  boolean,
+  index,
+} from "drizzle-orm/pg-core";
 
 export const members = pgTable("members", {
   id: serial("id").primaryKey(),
@@ -39,5 +47,24 @@ export const emailVerificationCodes = pgTable(
     attempts: integer("attempts").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("email_otp_email_purpose_idx").on(table.email, table.purpose)]
+  (table) => [index("email_otp_email_purpose_idx").on(table.email, table.purpose)],
 );
+
+/** Galeri, bank materi, dan jadwal. Kolom data berisi JSON (lihat lib/konten.ts). */
+export const konten = pgTable(
+  "konten",
+  {
+    id: serial("id").primaryKey(),
+    jenis: text("jenis").notNull(),
+    data: text("data").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("konten_jenis_idx").on(table.jenis)],
+);
+
+/** Dipakai /api/structure. Didaftarkan agar drizzle-kit push tidak menghapusnya. */
+export const siteSettings = pgTable("site_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

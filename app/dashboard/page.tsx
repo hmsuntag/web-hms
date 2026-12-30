@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserButton, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
 import { OtpVerificationBox } from "@/components/OtpVerificationBox";
+import { SiteFrame } from "@/components/Site";
 
 type MemberForm = {
   fullName: string;
@@ -20,17 +20,10 @@ type Notice = {
   text: string;
 };
 
-const NAV_LINKS = [
-  { href: "/", label: "Beranda" },
-  { href: "/anggota", label: "Anggota" },
-  { href: "/berita", label: "Berita" },
-  { href: "/struktur", label: "Struktur" },
-];
-
 // Ubah sesuai daftar divisi resmi HMS. Hanya saran, anggota tetap bisa mengetik bebas.
 const DIVISION_SUGGESTIONS = ["Minat Bakat", "PSDM"];
 
-const MAX_PHOTO_MB = 4;
+const MAX_PHOTO_MB = 3;
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const EMPTY_FORM: MemberForm = {
@@ -107,7 +100,7 @@ function validate(form: MemberForm): FieldErrors {
     errors.nim = "Isi NIM 5-25 karakter tanpa spasi.";
   const year = form.batchYear.trim();
   const maxYear = new Date().getFullYear() + 1;
-  if (year && (!/^\d{4}$/.test(year) || Number(year) < 1960 || Number(year) > maxYear))
+  if (!/^\d{4}$/.test(year) || Number(year) < 1960 || Number(year) > maxYear)
     errors.batchYear = `Isi tahun 4 angka, antara 1960 dan ${maxYear}.`;
   return errors;
 }
@@ -339,37 +332,10 @@ function TiltCard({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Latar diam di belakang kaca. Tanpa warna dan garis ini, transparansi tidak terlihat. */
-function Backdrop() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10"
-      style={{
-        background:
-          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
-      }}
-    >
-      <svg
-        className="h-full w-full text-white/[0.13]"
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="xMidYMid slice"
-        fill="none"
-        stroke="currentColor"
-      >
-        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
-          <circle key={radius} cx="1180" cy="60" r={radius} />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
 export default function DashboardPage() {
   const router = useRouter();
   const { user, isLoaded } = useUser();
   const clerkEmail = user?.primaryEmailAddress?.emailAddress || "";
-  const clerkName = user?.fullName || "Pengurus HMS";
 
   const [form, setForm] = useState<MemberForm>(EMPTY_FORM);
   const [saved, setSaved] = useState<Snapshot>({ form: EMPTY_FORM, email: null });
@@ -636,502 +602,476 @@ export default function DashboardPage() {
   const initial = form.fullName.trim().charAt(0).toUpperCase();
 
   return (
-    <div
-      onClickCapture={guardLinks}
-      className="relative isolate min-h-screen bg-[#081018] text-slate-100"
-    >
-      <Backdrop />
-
-      {/* Notifikasi melayang agar terlihat dari posisi gulir mana pun */}
-      <div className="pointer-events-none fixed inset-x-4 top-4 z-50 flex justify-end sm:left-auto sm:right-6 sm:top-20 sm:w-96">
-        {notice && (
-          <div
-            role={notice.tone === "error" ? "alert" : "status"}
-            className={`pointer-events-auto flex w-full items-start gap-3 rounded-xl border py-2 pl-4 pr-2 text-sm shadow-2xl shadow-black/60 ${NOTICE_STYLES[notice.tone]}`}
-          >
-            <p className="min-w-0 flex-1 break-words py-3">{notice.text}</p>
-            <button
-              type="button"
-              aria-label="Tutup notifikasi"
-              onClick={() => setNotice(null)}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 ${FOCUS_RING}`}
+    <div onClickCapture={guardLinks}>
+      <SiteFrame>
+        {/* Notifikasi melayang agar terlihat dari posisi gulir mana pun */}
+        <div className="pointer-events-none fixed inset-x-4 top-4 z-50 flex justify-end sm:left-auto sm:right-6 sm:top-20 sm:w-96">
+          {notice && (
+            <div
+              role={notice.tone === "error" ? "alert" : "status"}
+              className={`pointer-events-auto flex w-full items-start gap-3 rounded-xl border py-2 pl-4 pr-2 text-sm shadow-2xl shadow-black/60 ${NOTICE_STYLES[notice.tone]}`}
             >
-              <svg
-                aria-hidden="true"
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-              >
-                <path d="M3 3l10 10M13 3L3 13" />
-              </svg>
-            </button>
-          </div>
-        )}
-      </div>
-
-      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
-          <Link
-            href="/"
-            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
-          >
-            HMS UNTAG Samarinda
-          </Link>
-
-          <nav
-            aria-label="Navigasi utama"
-            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
-          >
-            {NAV_LINKS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm text-slate-200 transition-colors hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-
-          <div className="ml-auto flex h-16 items-center">
-            <UserButton />
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
-        <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-          Dashboard Anggota
-        </h1>
-        <p className="mt-2 text-base text-slate-300">Kelola biodata keanggotaan HMS.</p>
-
-        {loading ? (
-          <div
-            role="status"
-            className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[340px_minmax(0,1fr)]"
-          >
-            <span className="sr-only">Memuat data...</span>
-            <div className="h-80 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
-            <div className="h-[28rem] rounded-2xl bg-white/5 motion-safe:animate-pulse" />
-          </div>
-        ) : loadError ? (
-          <div role="alert" className={`mt-8 max-w-xl p-6 ${PANEL}`}>
-            <h2 className="text-lg font-semibold text-white">
-              Biodata belum bisa ditampilkan
-            </h2>
-            <p className="mt-2 text-sm text-slate-300">
-              {loadError} Formulir ditahan supaya data lama Anda tidak tertimpa.
-            </p>
-            <button
-              type="button"
-              onClick={() => void initialize()}
-              className={`mt-5 ${SECONDARY_BUTTON}`}
-            >
-              Muat ulang data
-            </button>
-          </div>
-        ) : (
-          <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
-            {/* Kartu anggota: ikut berubah saat formulir diisi */}
-            <section aria-label="Pratinjau kartu anggota" className="lg:sticky lg:top-24">
-              <TiltCard>
-                <div
-                  className="relative flex items-center gap-5 p-5 transition-transform duration-200 ease-out lg:block"
-                  style={{ transform: "translateZ(calc(var(--lift, 0) * 32px))" }}
-                >
-                  <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl shadow-2xl shadow-black/50 lg:h-[298px] lg:w-full">
-                    {photo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={photo}
-                        alt="Foto profil"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div
-                        aria-hidden="true"
-                        className="flex h-full w-full items-center justify-center rounded-xl border border-white/15 bg-black/20 text-5xl font-semibold text-white/80 lg:text-8xl"
-                      >
-                        {initial || "?"}
-                      </div>
-                    )}
-                    {uploading && (
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-medium text-white">
-                        Mengunggah...
-                      </span>
-                    )}
-                    <Glare />
-                  </div>
-                  <div className="min-w-0 lg:mt-5">
-                    <p className="break-words text-xl font-semibold leading-snug text-white lg:text-2xl">
-                      {form.fullName || "Nama belum diisi"}
-                    </p>
-                    <p className="mt-1 break-words text-sm tabular-nums text-slate-200">
-                      {form.nim ? `NIM ${form.nim}` : "NIM belum diisi"}
-                    </p>
-                  </div>
-                </div>
-
-                <dl
-                  className="relative mx-5 grid grid-cols-3 gap-3 border-t border-white/15 py-4 text-sm transition-transform duration-200 ease-out"
-                  style={{ transform: "translateZ(calc(var(--lift, 0) * 16px))" }}
-                >
-                  {[
-                    { label: "Angkatan", value: form.batchYear },
-                    { label: "Divisi", value: form.division },
-                    { label: "Status", value: form.status },
-                  ].map((item) => (
-                    <div key={item.label} className="min-w-0">
-                      <dt className="text-slate-300">{item.label}</dt>
-                      <dd className="mt-0.5 break-words font-medium tabular-nums text-white">
-                        {item.value || "-"}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </TiltCard>
-
+              <p className="min-w-0 flex-1 break-words py-3">{notice.text}</p>
               <button
                 type="button"
-                onClick={handleDownload}
-                disabled={Boolean(cardBlocker) || downloading}
-                aria-describedby={cardBlocker ? "kartu-bantuan" : undefined}
-                className={`mt-4 w-full disabled:cursor-not-allowed disabled:border-white/10 disabled:text-slate-400 disabled:hover:bg-white/5 ${SECONDARY_BUTTON}`}
+                aria-label="Tutup notifikasi"
+                onClick={() => setNotice(null)}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 ${FOCUS_RING}`}
               >
-                {downloading ? "Membuat kartu..." : "Unduh kartu (PNG)"}
-              </button>
-              {cardBlocker && (
-                <p id="kartu-bantuan" className="mt-2 text-sm text-slate-300">
-                  {cardBlocker}
-                </p>
-              )}
-            </section>
-
-            <div className="min-w-0 space-y-6">
-              {doneCount < checklist.length && (
-                <section
-                  aria-labelledby="lengkap-judul"
-                  className={`p-5 sm:px-6 ${PANEL}`}
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
                 >
-                  <div className="flex items-baseline justify-between gap-4">
-                    <h2 id="lengkap-judul" className="text-base font-semibold text-white">
-                      Kelengkapan profil
-                    </h2>
-                    <p className="text-sm tabular-nums text-slate-200">
-                      {doneCount} dari {checklist.length}
-                    </p>
-                  </div>
-                  <div aria-hidden="true" className="mt-3 grid grid-cols-6 gap-1.5">
-                    {checklist.map((item, i) => (
-                      <span
-                        key={item.id}
-                        className={`h-1.5 rounded-full transition-colors duration-300 ${
-                          i < doneCount ? "bg-cyan-300" : "bg-white/15"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-5 text-sm">
-                    <span className="text-slate-300">Belum diisi:</span>
-                    {checklist
-                      .filter((item) => !item.done)
-                      .map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            const target = document.getElementById(item.id);
-                            target?.scrollIntoView({ block: "center" });
-                            target?.focus({ preventScroll: true });
-                          }}
-                          className={`min-h-[44px] rounded text-white underline decoration-white/40 underline-offset-4 hover:decoration-white ${FOCUS_RING}`}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                  </div>
-                </section>
-              )}
+                  <path d="M3 3l10 10M13 3L3 13" />
+                </svg>
+              </button>
+            </div>
+          )}
+        </div>
 
-              <section
-                id="verifikasi"
-                tabIndex={-1}
-                aria-labelledby="verifikasi-judul"
-                className={`outline-none ${PANEL}`}
+        <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+          <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+            Dashboard Anggota
+          </h1>
+          <p className="mt-2 text-base text-slate-300">Kelola biodata keanggotaan HMS.</p>
+
+          {loading ? (
+            <div
+              role="status"
+              className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[340px_minmax(0,1fr)]"
+            >
+              <span className="sr-only">Memuat data...</span>
+              <div className="h-80 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+              <div className="h-[28rem] rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+            </div>
+          ) : loadError ? (
+            <div role="alert" className={`mt-8 max-w-xl p-6 ${PANEL}`}>
+              <h2 className="text-lg font-semibold text-white">
+                Biodata belum bisa ditampilkan
+              </h2>
+              <p className="mt-2 text-sm text-slate-300">
+                {loadError} Formulir ditahan supaya data lama Anda tidak tertimpa.
+              </p>
+              <button
+                type="button"
+                onClick={() => void initialize()}
+                className={`mt-5 ${SECONDARY_BUTTON}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:px-6">
-                  <div className="min-w-0">
-                    <h2
-                      id="verifikasi-judul"
-                      className="flex items-center gap-2.5 text-base font-semibold text-white"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                          verifiedEmail ? "bg-emerald-400" : "bg-amber-400"
-                        }`}
-                      />
-                      {verifiedEmail
-                        ? "Email terverifikasi"
-                        : "Email belum terverifikasi"}
-                    </h2>
-                    <p className="mt-1 break-words text-sm text-slate-300">
-                      {verifiedEmail ?? "Masukkan kode OTP agar biodata bisa disimpan."}
-                    </p>
+                Muat ulang data
+              </button>
+            </div>
+          ) : (
+            <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+              {/* Kartu anggota: ikut berubah saat formulir diisi */}
+              <section
+                aria-label="Pratinjau kartu anggota"
+                className="lg:sticky lg:top-24"
+              >
+                <TiltCard>
+                  <div
+                    className="relative flex items-center gap-5 p-5 transition-transform duration-200 ease-out lg:block"
+                    style={{ transform: "translateZ(calc(var(--lift, 0) * 32px))" }}
+                  >
+                    <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl shadow-2xl shadow-black/50 lg:h-[298px] lg:w-full">
+                      {photo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={photo}
+                          alt="Foto profil"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-full w-full items-center justify-center rounded-xl border border-white/15 bg-black/20 text-5xl font-semibold text-white/80 lg:text-8xl"
+                        >
+                          {initial || "?"}
+                        </div>
+                      )}
+                      {uploading && (
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-medium text-white">
+                          Mengunggah...
+                        </span>
+                      )}
+                      <Glare />
+                    </div>
+                    <div className="min-w-0 lg:mt-5">
+                      <p className="break-words text-xl font-semibold leading-snug text-white lg:text-2xl">
+                        {form.fullName || "Nama belum diisi"}
+                      </p>
+                      <p className="mt-1 break-words text-sm tabular-nums text-slate-200">
+                        {form.nim ? `NIM ${form.nim}` : "NIM belum diisi"}
+                      </p>
+                    </div>
                   </div>
-                  {verifiedEmail && (
-                    <Magnetic>
-                      <button
-                        type="button"
-                        onClick={() => setShowOtpBox((open) => !open)}
-                        className={SECONDARY_BUTTON}
-                      >
-                        {showOtpBox ? "Batal" : "Verifikasi Ulang"}
-                      </button>
-                    </Magnetic>
-                  )}
-                </div>
 
-                {(!verifiedEmail || showOtpBox) && (
-                  <div className="border-t border-white/10 p-3 sm:p-4">
-                    <OtpVerificationBox
-                      defaultEmail={verifiedEmail ?? clerkEmail}
-                      defaultName={clerkName}
-                      purpose="verify"
-                      onVerified={(email: string) => {
-                        setVerifiedEmail(email.trim().toLowerCase());
-                        setShowOtpBox(false);
-                      }}
-                    />
-                  </div>
+                  <dl
+                    className="relative mx-5 grid grid-cols-3 gap-3 border-t border-white/15 py-4 text-sm transition-transform duration-200 ease-out"
+                    style={{ transform: "translateZ(calc(var(--lift, 0) * 16px))" }}
+                  >
+                    {[
+                      { label: "Angkatan", value: form.batchYear },
+                      { label: "Divisi", value: form.division },
+                      { label: "Status", value: form.status },
+                    ].map((item) => (
+                      <div key={item.label} className="min-w-0">
+                        <dt className="text-slate-300">{item.label}</dt>
+                        <dd className="mt-0.5 break-words font-medium tabular-nums text-white">
+                          {item.value || "-"}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </TiltCard>
+
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  disabled={Boolean(cardBlocker) || downloading}
+                  aria-describedby={cardBlocker ? "kartu-bantuan" : undefined}
+                  className={`mt-4 w-full disabled:cursor-not-allowed disabled:border-white/10 disabled:text-slate-400 disabled:hover:bg-white/5 ${SECONDARY_BUTTON}`}
+                >
+                  {downloading ? "Membuat kartu..." : "Unduh kartu (PNG)"}
+                </button>
+                {cardBlocker && (
+                  <p id="kartu-bantuan" className="mt-2 text-sm text-slate-300">
+                    {cardBlocker}
+                  </p>
                 )}
               </section>
 
-              <form ref={formRef} noValidate onSubmit={handleSubmit} className={PANEL}>
-                <div className="space-y-6 p-5 sm:p-6">
-                  <h2 className="text-lg font-semibold text-white">Biodata</h2>
-
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                        setDragging(false);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragging(false);
-                      void uploadAvatar(e.dataTransfer.files[0]);
-                    }}
-                    className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed p-4 transition-colors ${
-                      dragging ? "border-cyan-300 bg-cyan-300/10" : "border-white/25"
-                    }`}
+              <div className="min-w-0 space-y-6">
+                {doneCount < checklist.length && (
+                  <section
+                    aria-labelledby="lengkap-judul"
+                    className={`p-5 sm:px-6 ${PANEL}`}
                   >
-                    <div>
-                      <p className="text-sm font-medium text-slate-200">Foto profil</p>
-                      <p id="foto-bantuan" className="mt-1 text-sm text-slate-300">
-                        JPG, PNG, atau WebP, maksimal {MAX_PHOTO_MB} MB.
-                        <span className="hidden sm:inline">
-                          {" "}
-                          Bisa ditarik ke kotak ini.
-                        </span>
+                    <div className="flex items-baseline justify-between gap-4">
+                      <h2
+                        id="lengkap-judul"
+                        className="text-base font-semibold text-white"
+                      >
+                        Kelengkapan profil
+                      </h2>
+                      <p className="text-sm tabular-nums text-slate-200">
+                        {doneCount} dari {checklist.length}
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-3">
-                      {form.avatarUrl && !uploading && (
+                    <div aria-hidden="true" className="mt-3 grid grid-cols-6 gap-1.5">
+                      {checklist.map((item, i) => (
+                        <span
+                          key={item.id}
+                          className={`h-1.5 rounded-full transition-colors duration-300 ${
+                            i < doneCount ? "bg-cyan-300" : "bg-white/15"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-5 text-sm">
+                      <span className="text-slate-300">Belum diisi:</span>
+                      {checklist
+                        .filter((item) => !item.done)
+                        .map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              const target = document.getElementById(item.id);
+                              target?.scrollIntoView({ block: "center" });
+                              target?.focus({ preventScroll: true });
+                            }}
+                            className={`min-h-[44px] rounded text-white underline decoration-white/40 underline-offset-4 hover:decoration-white ${FOCUS_RING}`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                    </div>
+                  </section>
+                )}
+
+                <section
+                  id="verifikasi"
+                  tabIndex={-1}
+                  aria-labelledby="verifikasi-judul"
+                  className={`outline-none ${PANEL}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:px-6">
+                    <div className="min-w-0">
+                      <h2
+                        id="verifikasi-judul"
+                        className="flex items-center gap-2.5 text-base font-semibold text-white"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                            verifiedEmail ? "bg-emerald-400" : "bg-amber-400"
+                          }`}
+                        />
+                        {verifiedEmail
+                          ? "Email terverifikasi"
+                          : "Email belum terverifikasi"}
+                      </h2>
+                      <p className="mt-1 break-words text-sm text-slate-300">
+                        {verifiedEmail ?? "Masukkan kode OTP agar biodata bisa disimpan."}
+                      </p>
+                    </div>
+                    {verifiedEmail && (
+                      <Magnetic>
                         <button
                           type="button"
-                          onClick={() => update({ avatarUrl: "" })}
-                          className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
+                          onClick={() => setShowOtpBox((open) => !open)}
+                          className={SECONDARY_BUTTON}
                         >
-                          Hapus foto
+                          {showOtpBox ? "Batal" : "Verifikasi Ulang"}
                         </button>
-                      )}
-                      <Magnetic disabled={uploading}>
-                        <label
-                          className={`relative inline-flex min-h-[44px] items-center justify-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cyan-300 ${
-                            uploading
-                              ? "cursor-not-allowed opacity-60"
-                              : "cursor-pointer hover:bg-white/15"
-                          }`}
-                        >
-                          {uploading
-                            ? "Mengunggah foto..."
-                            : form.avatarUrl
-                              ? "Ganti foto"
-                              : "Unggah foto"}
-                          <input
-                            id="foto"
-                            type="file"
-                            accept={PHOTO_TYPES.join(",")}
-                            aria-describedby="foto-bantuan"
-                            disabled={uploading}
-                            onChange={(e) => {
-                              void uploadAvatar(e.target.files?.[0]);
-                              e.target.value = "";
-                            }}
-                            className="sr-only"
-                          />
-                        </label>
                       </Magnetic>
-                    </div>
+                    )}
                   </div>
 
-                  <div className="grid gap-5 sm:grid-cols-2">
-                    <div className="sm:col-span-2">
-                      <label htmlFor="fullName" className={LABEL}>
-                        Nama lengkap
-                      </label>
-                      <input
-                        id="fullName"
-                        aria-invalid={Boolean(errors.fullName)}
-                        aria-describedby={errors.fullName ? "fullName-error" : undefined}
-                        required
-                        autoComplete="name"
-                        value={form.fullName}
-                        onChange={(e) => update({ fullName: e.target.value })}
-                        className={INPUT}
+                  {(!verifiedEmail || showOtpBox) && (
+                    <div className="border-t border-white/10 p-3 sm:p-4">
+                      <OtpVerificationBox
+                        defaultEmail={verifiedEmail ?? clerkEmail}
+                        purpose="verify"
+                        onVerified={(email: string) => {
+                          setVerifiedEmail(email.trim().toLowerCase());
+                          setShowOtpBox(false);
+                        }}
                       />
-                      {errors.fullName && (
-                        <p id="fullName-error" className="mt-2 text-sm text-rose-200">
-                          {errors.fullName}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="nim" className={LABEL}>
-                        NIM
-                      </label>
-                      <input
-                        id="nim"
-                        aria-invalid={Boolean(errors.nim)}
-                        aria-describedby={errors.nim ? "nim-error" : undefined}
-                        required
-                        autoComplete="off"
-                        value={form.nim}
-                        onChange={(e) => update({ nim: e.target.value })}
-                        className={`${INPUT} tabular-nums`}
-                      />
-                      {errors.nim && (
-                        <p id="nim-error" className="mt-2 text-sm text-rose-200">
-                          {errors.nim}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="batchYear" className={LABEL}>
-                        Angkatan
-                      </label>
-                      <input
-                        id="batchYear"
-                        aria-invalid={Boolean(errors.batchYear)}
-                        aria-describedby={
-                          errors.batchYear ? "batchYear-error" : undefined
-                        }
-                        inputMode="numeric"
-                        maxLength={4}
-                        value={form.batchYear}
-                        onChange={(e) => update({ batchYear: e.target.value })}
-                        placeholder="Contoh: 2025"
-                        className={`${INPUT} tabular-nums`}
-                      />
-                      {errors.batchYear && (
-                        <p id="batchYear-error" className="mt-2 text-sm text-rose-200">
-                          {errors.batchYear}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="division" className={LABEL}>
-                        Divisi
-                      </label>
-                      <input
-                        id="division"
-                        list="daftar-divisi"
-                        value={form.division}
-                        onChange={(e) => update({ division: e.target.value })}
-                        placeholder="Contoh: PSDM"
-                        className={INPUT}
-                      />
-                      <datalist id="daftar-divisi">
-                        {DIVISION_SUGGESTIONS.map((name) => (
-                          <option key={name} value={name} />
-                        ))}
-                      </datalist>
-                    </div>
-
-                    <fieldset className="min-w-0">
-                      <legend className={LABEL}>Status</legend>
-                      <div className="grid h-12 grid-cols-2 gap-1 rounded-lg border border-white/20 bg-black/30 p-1">
-                        {STATUS_OPTIONS.map((status) => (
-                          <label key={status} className="relative cursor-pointer">
-                            <input
-                              type="radio"
-                              name="status"
-                              value={status}
-                              checked={form.status === status}
-                              onChange={() => update({ status })}
-                              className="peer sr-only"
-                            />
-                            <span className="flex h-full items-center justify-center rounded-md text-sm font-medium text-slate-300 transition-colors hover:text-white peer-checked:bg-white/20 peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-cyan-300">
-                              {status}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  </div>
-                </div>
-
-                <div
-                  className={`flex flex-wrap items-center justify-end gap-3 rounded-b-2xl border-t border-white/10 p-4 sm:px-6 ${
-                    dirty ? "sticky bottom-0 z-10 bg-[#0f212c]" : ""
-                  }`}
-                >
-                  {dirty && (
-                    <div className="flex w-full items-center justify-between gap-3 sm:mr-auto sm:w-auto">
-                      <p className="text-sm text-slate-200">
-                        Ada perubahan belum disimpan
-                      </p>
-                      <button
-                        type="button"
-                        onClick={resetForm}
-                        disabled={saving || uploading}
-                        className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-white underline underline-offset-4 disabled:opacity-60 ${FOCUS_RING}`}
-                      >
-                        Batalkan
-                      </button>
                     </div>
                   )}
-                  <Magnetic disabled={!canSave || !dirty} className="w-full sm:w-auto">
-                    <button
-                      disabled={!canSave || !dirty}
-                      type="submit"
-                      className={`min-h-[48px] w-full rounded-lg bg-white px-7 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-300 ${FOCUS_RING}`}
+                </section>
+
+                <form ref={formRef} noValidate onSubmit={handleSubmit} className={PANEL}>
+                  <div className="space-y-6 p-5 sm:p-6">
+                    <h2 className="text-lg font-semibold text-white">Biodata</h2>
+
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                          setDragging(false);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragging(false);
+                        void uploadAvatar(e.dataTransfer.files[0]);
+                      }}
+                      className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed p-4 transition-colors ${
+                        dragging ? "border-cyan-300 bg-cyan-300/10" : "border-white/25"
+                      }`}
                     >
-                      {saving
-                        ? "Menyimpan..."
-                        : !verifiedEmail
-                          ? "Verifikasi OTP Dulu untuk Simpan"
-                          : !dirty
-                            ? "Sudah Tersimpan"
-                            : "Simpan Biodata"}
-                    </button>
-                  </Magnetic>
-                </div>
-              </form>
+                      <div>
+                        <p className="text-sm font-medium text-slate-200">Foto profil</p>
+                        <p id="foto-bantuan" className="mt-1 text-sm text-slate-300">
+                          JPG, PNG, atau WebP, maksimal {MAX_PHOTO_MB} MB.
+                          <span className="hidden sm:inline">
+                            {" "}
+                            Bisa ditarik ke kotak ini.
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        {form.avatarUrl && !uploading && (
+                          <button
+                            type="button"
+                            onClick={() => update({ avatarUrl: "" })}
+                            className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
+                          >
+                            Hapus foto
+                          </button>
+                        )}
+                        <Magnetic disabled={uploading}>
+                          <label
+                            className={`relative inline-flex min-h-[44px] items-center justify-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cyan-300 ${
+                              uploading
+                                ? "cursor-not-allowed opacity-60"
+                                : "cursor-pointer hover:bg-white/15"
+                            }`}
+                          >
+                            {uploading
+                              ? "Mengunggah foto..."
+                              : form.avatarUrl
+                                ? "Ganti foto"
+                                : "Unggah foto"}
+                            <input
+                              id="foto"
+                              type="file"
+                              accept={PHOTO_TYPES.join(",")}
+                              aria-describedby="foto-bantuan"
+                              disabled={uploading}
+                              onChange={(e) => {
+                                void uploadAvatar(e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                              className="sr-only"
+                            />
+                          </label>
+                        </Magnetic>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="fullName" className={LABEL}>
+                          Nama lengkap
+                        </label>
+                        <input
+                          id="fullName"
+                          aria-invalid={Boolean(errors.fullName)}
+                          aria-describedby={
+                            errors.fullName ? "fullName-error" : undefined
+                          }
+                          required
+                          autoComplete="name"
+                          value={form.fullName}
+                          onChange={(e) => update({ fullName: e.target.value })}
+                          className={INPUT}
+                        />
+                        {errors.fullName && (
+                          <p id="fullName-error" className="mt-2 text-sm text-rose-200">
+                            {errors.fullName}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="nim" className={LABEL}>
+                          NIM
+                        </label>
+                        <input
+                          id="nim"
+                          aria-invalid={Boolean(errors.nim)}
+                          aria-describedby={errors.nim ? "nim-error" : undefined}
+                          required
+                          autoComplete="off"
+                          value={form.nim}
+                          onChange={(e) => update({ nim: e.target.value })}
+                          className={`${INPUT} tabular-nums`}
+                        />
+                        {errors.nim && (
+                          <p id="nim-error" className="mt-2 text-sm text-rose-200">
+                            {errors.nim}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="batchYear" className={LABEL}>
+                          Angkatan
+                        </label>
+                        <input
+                          id="batchYear"
+                          aria-invalid={Boolean(errors.batchYear)}
+                          aria-describedby={
+                            errors.batchYear ? "batchYear-error" : undefined
+                          }
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={form.batchYear}
+                          onChange={(e) => update({ batchYear: e.target.value })}
+                          placeholder="Contoh: 2025"
+                          className={`${INPUT} tabular-nums`}
+                        />
+                        {errors.batchYear && (
+                          <p id="batchYear-error" className="mt-2 text-sm text-rose-200">
+                            {errors.batchYear}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="division" className={LABEL}>
+                          Divisi
+                        </label>
+                        <input
+                          id="division"
+                          list="daftar-divisi"
+                          value={form.division}
+                          onChange={(e) => update({ division: e.target.value })}
+                          placeholder="Contoh: PSDM"
+                          className={INPUT}
+                        />
+                        <datalist id="daftar-divisi">
+                          {DIVISION_SUGGESTIONS.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
+                        </datalist>
+                      </div>
+
+                      <fieldset className="min-w-0">
+                        <legend className={LABEL}>Status</legend>
+                        <div className="grid h-12 grid-cols-2 gap-1 rounded-lg border border-white/20 bg-black/30 p-1">
+                          {STATUS_OPTIONS.map((status) => (
+                            <label key={status} className="relative cursor-pointer">
+                              <input
+                                type="radio"
+                                name="status"
+                                value={status}
+                                checked={form.status === status}
+                                onChange={() => update({ status })}
+                                className="peer sr-only"
+                              />
+                              <span className="flex h-full items-center justify-center rounded-md text-sm font-medium text-slate-300 transition-colors hover:text-white peer-checked:bg-white/20 peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-cyan-300">
+                                {status}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`flex flex-wrap items-center justify-end gap-3 rounded-b-2xl border-t border-white/10 p-4 sm:px-6 ${
+                      dirty ? "sticky bottom-0 z-10 bg-[#0f212c]" : ""
+                    }`}
+                  >
+                    {dirty && (
+                      <div className="flex w-full items-center justify-between gap-3 sm:mr-auto sm:w-auto">
+                        <p className="text-sm text-slate-200">
+                          Ada perubahan belum disimpan
+                        </p>
+                        <button
+                          type="button"
+                          onClick={resetForm}
+                          disabled={saving || uploading}
+                          className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-white underline underline-offset-4 disabled:opacity-60 ${FOCUS_RING}`}
+                        >
+                          Batalkan
+                        </button>
+                      </div>
+                    )}
+                    <Magnetic disabled={!canSave || !dirty} className="w-full sm:w-auto">
+                      <button
+                        disabled={!canSave || !dirty}
+                        type="submit"
+                        className={`min-h-[48px] w-full rounded-lg bg-white px-7 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-300 ${FOCUS_RING}`}
+                      >
+                        {saving
+                          ? "Menyimpan..."
+                          : !verifiedEmail
+                            ? "Verifikasi OTP Dulu untuk Simpan"
+                            : !dirty
+                              ? "Sudah Tersimpan"
+                              : "Simpan Biodata"}
+                      </button>
+                    </Magnetic>
+                  </div>
+                </form>
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </SiteFrame>
     </div>
   );
 }

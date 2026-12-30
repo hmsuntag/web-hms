@@ -3,16 +3,31 @@ import { desc } from "drizzle-orm";
 import { db } from "@/db";
 import { posts } from "@/db/schema";
 import { TrussBridge } from "@/components/TrussBridge";
+import { SiteFrame } from "@/components/Site";
 
 export const dynamic = "force-dynamic";
 
-const NAV_LINKS = [
-  { href: "/anggota", label: "Anggota" },
-  { href: "/berita", label: "Berita" },
-  { href: "/struktur", label: "Struktur" },
-];
-
 const EXPLORE = [
+  {
+    href: "/materi",
+    title: "Bank materi",
+    text: "Modul, format laporan, dan contoh tugas.",
+  },
+  {
+    href: "/jadwal",
+    title: "Jadwal kuliah",
+    text: "Jadwal, bobot SKS, dan cek bentrok.",
+  },
+  {
+    href: "/kalkulator",
+    title: "Kalkulator teknik",
+    text: "Balok, beton, tulangan, saluran, dan konversi.",
+  },
+  {
+    href: "/galeri",
+    title: "Galeri kegiatan",
+    text: "Dokumentasi foto kegiatan himpunan.",
+  },
   {
     href: "/struktur",
     title: "Struktur organisasi",
@@ -22,11 +37,6 @@ const EXPLORE = [
     href: "/anggota",
     title: "Daftar anggota",
     text: "Anggota aktif dan alumni himpunan.",
-  },
-  {
-    href: "/dashboard",
-    title: "Portal anggota",
-    text: "Lengkapi biodata dan unduh kartu anggota.",
   },
 ];
 
@@ -73,77 +83,12 @@ async function getLatestPosts() {
   }
 }
 
-/** Latar yang sama dengan dashboard: garis kontur topografi di atas gradasi. */
-function Backdrop() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10"
-      style={{
-        background:
-          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
-      }}
-    >
-      <svg
-        className="h-full w-full text-white/[0.13]"
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="xMidYMid slice"
-        fill="none"
-        stroke="currentColor"
-      >
-        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
-          <circle key={radius} cx="1180" cy="60" r={radius} />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
 export default async function HomePage() {
   const latestPosts = await getLatestPosts();
 
   return (
-    <div className="relative isolate min-h-screen bg-[#081018] text-slate-100">
-      <Backdrop />
-      <a
-        href="#konten"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-slate-950"
-      >
-        Langsung ke konten
-      </a>
-
-      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
-          <Link
-            href="/"
-            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
-          >
-            HMS UNTAG Samarinda
-          </Link>
-          <nav
-            aria-label="Navigasi utama"
-            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
-          >
-            {NAV_LINKS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm text-slate-200 transition-colors hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-          <Link
-            href="/dashboard"
-            className={`ml-auto inline-flex min-h-[44px] items-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 ${FOCUS_RING}`}
-          >
-            Portal Anggota
-          </Link>
-        </div>
-      </header>
-
-      <main id="konten" className="mx-auto max-w-6xl px-4 sm:px-6">
+    <SiteFrame>
+      <main className="mx-auto max-w-6xl px-4 sm:px-6">
         <section className="pb-16 pt-12 sm:pb-24 sm:pt-16">
           <div className="grid items-end gap-x-12 gap-y-6 lg:grid-cols-[1.5fr_1fr]">
             <h1 className="text-balance text-4xl font-semibold leading-[1.08] tracking-tight text-white sm:text-6xl">
@@ -247,7 +192,7 @@ export default async function HomePage() {
             id="jelajah-judul"
             className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
           >
-            Kenali himpunan
+            Jelajahi HMS
           </h2>
           <ul className="mt-6 border-t border-white/20">
             {EXPLORE.map((item) => (
@@ -280,13 +225,6 @@ export default async function HomePage() {
           </ul>
         </section>
       </main>
-
-      <footer className="border-t border-white/15 bg-black/20">
-        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-300 sm:px-6">
-          <p className="font-semibold text-white">Himpunan Mahasiswa Sipil</p>
-          <p className="mt-1">Universitas 17 Agustus 1945 Samarinda</p>
-        </div>
-      </footer>
-    </div>
+    </SiteFrame>
   );
 }
