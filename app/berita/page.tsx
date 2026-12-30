@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useAuth, UserButton, useUser } from "@clerk/nextjs";
+import { UserButton, useUser } from "@clerk/nextjs";
 
 type PostItem = {
   id: number;
@@ -16,612 +16,901 @@ type PostItem = {
   isOwner?: boolean;
 };
 
+type Notice = { tone: "success" | "info" | "error"; text: string };
+
+type Draft = {
+  id: number | null; // null berarti berita baru.
+  title: string;
+  category: string;
+  content: string;
+  imageUrl: string;
+};
+
+// Hanya mengatur tombol yang terlihat. Izin sebenarnya wajib diperiksa di server.
 const ADMIN_EMAIL = "hmsuntag@gmail.com";
-const CATEGORIES = ["Semua", "Pengumuman", "Kegiatan", "Akademik", "Divisi"];
+
+const ALL = "Semua";
+const CATEGORIES = ["Pengumuman", "Kegiatan", "Akademik", "Divisi"];
+const PAGE_SIZE = 10;
+
+const MAX_PHOTO_MB = 4;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+const NAV_LINKS = [
+  { href: "/anggota", label: "Anggota" },
+  { href: "/berita", label: "Berita" },
+  { href: "/struktur", label: "Struktur" },
+];
+
+const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
+
+const PANEL =
+  "rounded-2xl border border-white/15 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_24px_60px_-24px_rgba(0,0,0,0.7)] backdrop-blur-xl";
+
+const LABEL = "mb-2 block text-sm font-medium text-slate-200";
+
+const INPUT =
+  "h-12 w-full rounded-lg border border-white/20 bg-black/30 px-3.5 text-base text-white placeholder:text-slate-400 outline-none transition-colors hover:border-white/35 focus:border-cyan-300 focus:ring-2 focus:ring-cyan-300/25 sm:text-sm";
+
+const SECONDARY_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`;
+
+const TEXT_BUTTON = `inline-flex min-h-[44px] items-center rounded text-sm font-medium text-cyan-200 underline decoration-cyan-200/40 underline-offset-4 hover:decoration-cyan-200 ${FOCUS_RING}`;
+
+const NOTICE_STYLES: Record<Notice["tone"], string> = {
+  success: "border-emerald-400/40 bg-[#0b2a26] text-emerald-100",
+  info: "border-cyan-400/40 bg-[#0b2733] text-cyan-100",
+  error: "border-rose-400/50 bg-[#33151f] text-rose-100",
+};
+
+function parseJson(text: string) {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+const dateFormat = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "Asia/Makassar",
+});
+
+function formatDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : dateFormat.format(date);
+}
+
+/** Tautan tiap berita berbentuk /berita#berita-12. */
+const postHash = (id: number) => `#berita-${id}`;
+function readHash() {
+  const match = window.location.hash.match(/^#berita-(\d+)$/);
+  return match ? Number(match[1]) : null;
+}
+
+/** Mengubah alamat http(s) di dalam teks menjadi tautan yang bisa diklik. */
+function RichText({ text }: { text: string }) {
+  return (
+    <div className="whitespace-pre-line break-words text-base leading-[1.75] text-slate-100">
+      {text.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/g).map((part, i) =>
+        i % 2 ? (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className={`rounded text-cyan-200 underline underline-offset-4 ${FOCUS_RING}`}
+          >
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </div>
+  );
+}
+
+function Meta({ post }: { post: PostItem }) {
+  const date = formatDate(post.createdAt);
+  return (
+    <p className="flex flex-wrap gap-x-3 text-sm text-slate-300">
+      <span className="font-medium text-cyan-200">{post.category}</span>
+      {date && <span>{date}</span>}
+    </p>
+  );
+}
+
+/** Dialog bawaan browser: fokus terkunci di dalam dan Escape berfungsi. */
+function Modal({
+  labelledBy,
+  onClose,
+  className,
+  children,
+}: {
+  labelledBy: string;
+  onClose: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = previous;
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={labelledBy}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
+      }}
+      className={`m-auto w-[calc(100%-2rem)] rounded-2xl border border-white/20 bg-[#0f212c] p-0 text-slate-100 shadow-2xl backdrop:bg-black/75 ${className}`}
+    >
+      {children}
+    </dialog>
+  );
+}
+
+/** Latar yang sama dengan beranda dan dashboard. */
+function Backdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 -z-10"
+      style={{
+        background:
+          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
+      }}
+    >
+      <svg
+        className="h-full w-full text-white/[0.13]"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+        stroke="currentColor"
+      >
+        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
+          <circle key={radius} cx="1180" cy="60" r={radius} />
+        ))}
+      </svg>
+    </div>
+  );
+}
 
 export default function BeritaPage() {
-  const { isSignedIn } = useAuth();
-  const { user } = useUser();
+  const { user, isSignedIn } = useUser();
+  const isAdmin = Boolean(
+    user?.emailAddresses.some(
+      (item) =>
+        item.emailAddress.trim().toLowerCase() === ADMIN_EMAIL &&
+        item.verification?.status === "verified",
+    ),
+  );
 
-  const userEmails = [
-    user?.primaryEmailAddress?.emailAddress,
-    ...(user?.emailAddresses?.map((e) => e.emailAddress) ?? []),
-  ]
-    .filter((v): v is string => Boolean(v))
-    .map((v) => v.trim().toLowerCase());
-  const isAdmin = Boolean(isSignedIn && userEmails.includes(ADMIN_EMAIL));
-  const canAddPost = Boolean(isSignedIn);
-
-  const [posts, setPosts] = useState<PostItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState<PostItem[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [category, setCategory] = useState(ALL);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("Pengumuman");
-  const [content, setContent] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const openedHere = useRef(false);
+  const [shared, setShared] = useState<number | null>(null);
 
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editCategory, setEditCategory] = useState("Pengumuman");
-  const [editContent, setEditContent] = useState("");
-  const [editImageUrl, setEditImageUrl] = useState("");
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [original, setOriginal] = useState<Draft | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const busy = saving || uploading;
 
-  async function loadPosts() {
-    setLoading(true);
+  const load = useCallback(async () => {
+    setLoadError(null);
     try {
       const res = await fetch("/api/posts", { cache: "no-store" });
-      const raw = await res.text();
-      if (res.ok && raw) {
-        const data = JSON.parse(raw);
-        setPosts(Array.isArray(data.posts) ? data.posts : []);
+      if (!res.ok) throw new Error(`Berita gagal dimuat (HTTP ${res.status}).`);
+      const text = await res.text();
+      const data = parseJson(text);
+      if (text && !data) throw new Error("Jawaban server tidak bisa dibaca.");
+      setPosts(Array.isArray(data?.posts) ? data.posts : []);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Berita gagal dimuat.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Buka berita sesuai alamat, termasuk saat tombol kembali ditekan.
+  useEffect(() => {
+    const sync = () => {
+      const id = readHash();
+      if (id === null) openedHere.current = false;
+      setOpenId(id);
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!notice || notice.tone === "error") return;
+    const timer = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (posts ?? []).filter(
+      (post) =>
+        (category === ALL || post.category === category) &&
+        (!q ||
+          [post.title, post.content, post.authorName].some((text) =>
+            (text ?? "").toLowerCase().includes(q),
+          )),
+    );
+  }, [posts, query, category]);
+
+  const filtering = category !== ALL || Boolean(query.trim());
+  const lead = filtering ? undefined : filtered[0];
+  const rows = filtered.slice(lead ? 1 : 0, limit);
+  const openPost = posts?.find((post) => post.id === openId);
+
+  function openReader(e: React.MouseEvent, id: number) {
+    // Biarkan Ctrl/Cmd+klik membuka tab baru.
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    window.history.pushState(null, "", postHash(id));
+    openedHere.current = true;
+    setOpenId(id);
+  }
+
+  function closeReader() {
+    if (openedHere.current) {
+      openedHere.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    setOpenId(null);
+  }
+
+  async function share(post: PostItem) {
+    const url = `${window.location.origin}/berita${postHash(post.id)}`;
+    try {
+      if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title: post.title, url });
+        return;
       }
-    } finally {
-      setLoading(false);
+      await navigator.clipboard.writeText(url);
+      setShared(post.id);
+      setTimeout(() => setShared(null), 2500);
+    } catch (err) {
+      // Pengguna menutup menu berbagi: bukan kesalahan.
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      window.prompt("Salin tautan berita ini:", url);
     }
   }
 
-  useEffect(() => {
-    loadPosts();
-  }, []);
+  function openEditor(post?: PostItem) {
+    const next: Draft = {
+      id: post?.id ?? null,
+      title: post?.title ?? "",
+      category: post?.category ?? CATEGORIES[0],
+      content: post?.content ?? "",
+      imageUrl: post?.imageUrl ?? "",
+    };
+    setDraft(next);
+    setOriginal(next);
+    setFormError(null);
+    setNotice(null);
+  }
 
-  const filteredPosts = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return posts.filter((post) => {
-      const matchCat =
-        selectedCategory === "Semua" || post.category === selectedCategory;
-      const matchQuery =
-        !q ||
-        post.title.toLowerCase().includes(q) ||
-        post.content.toLowerCase().includes(q) ||
-        post.authorName.toLowerCase().includes(q);
-      return matchCat && matchQuery;
-    });
-  }, [posts, query, selectedCategory]);
+  function closeEditor() {
+    if (busy) return;
+    const changed = JSON.stringify(draft) !== JSON.stringify(original);
+    if (changed && !window.confirm("Tulisan belum disimpan. Tutup dan buang perubahan?"))
+      return;
+    setDraft(null);
+  }
 
-  async function uploadPostImage(
-    file: File,
-    onSuccess: (url: string) => void
-  ) {
-    setUploadingImage(true);
-    setFeedback(null);
+  const patchDraft = (patch: Partial<Draft>) =>
+    setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+
+  async function uploadImage(file: File | undefined) {
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type)) {
+      setFormError("Format gambar harus JPG, PNG, atau WebP.");
+      return;
+    }
+    if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
+      setFormError(
+        `Ukuran gambar ${(file.size / 1024 / 1024).toFixed(1)} MB. Maksimal ${MAX_PHOTO_MB} MB.`,
+      );
+      return;
+    }
+    setUploading(true);
+    setFormError(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "posts");
-
       const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const raw = await res.text();
-      const data = raw ? JSON.parse(raw) : {};
-      if (!res.ok || !data.url) {
-        setFeedback(data.error ?? `Gagal upload gambar (HTTP ${res.status}).`);
-      } else {
-        onSuccess(data.url);
-        setFeedback("Gambar sampul terunggah ke R2.");
+      const result = parseJson(await res.text());
+      if (!res.ok || !result?.url) {
+        throw new Error(result?.error ?? `Gagal mengunggah gambar (HTTP ${res.status}).`);
       }
+      patchDraft({ imageUrl: result.url });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Kesalahan upload.");
+      setFormError(
+        err instanceof Error ? err.message : "Kesalahan saat mengunggah gambar.",
+      );
     } finally {
-      setUploadingImage(false);
+      setUploading(false);
     }
   }
 
-  async function handlePublish(e: React.FormEvent) {
+  async function savePost(e: React.FormEvent) {
     e.preventDefault();
-    if (!canAddPost) {
-      setFeedback("Masuk terlebih dahulu untuk menambahkan berita.");
+    if (!draft || busy || !isSignedIn) return;
+    const fields = {
+      title: draft.title.trim(),
+      category: draft.category,
+      content: draft.content.trim(),
+      imageUrl: draft.imageUrl || null,
+    };
+    if (!fields.title || !fields.content) {
+      setFormError("Judul dan isi berita tidak boleh kosong.");
       return;
     }
-
-    setSubmitting(true);
-    setFeedback(null);
-
+    const id = draft.id;
+    setSaving(true);
+    setFormError(null);
     try {
-      const res = await fetch("/api/posts", {
-        method: "POST",
+      const res = await fetch(id === null ? "/api/posts" : `/api/posts/${id}`, {
+        method: id === null ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          category,
-          content,
-          imageUrl: imageUrl || null,
-        }),
+        body: JSON.stringify(fields),
       });
-
-      const raw = await res.text();
-      let data: { error?: string; post?: PostItem } = {};
-      if (raw) {
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          data = { error: raw };
-        }
-      }
-
+      const data = parseJson(await res.text());
       if (!res.ok) {
-        setFeedback(data.error ?? `Gagal terbit (HTTP ${res.status}).`);
-      } else {
-        setTitle("");
-        setContent("");
-        setImageUrl("");
-        setFeedback("Berita berhasil dipublikasikan ke database.");
-        if (data.post) {
-          setPosts((prev) => [data.post!, ...prev]);
-        } else {
-          await loadPosts();
-        }
-      }
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Kesalahan jaringan.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function startEdit(post: PostItem) {
-    if (!isAdmin) return;
-    setEditingId(post.id);
-    setEditTitle(post.title);
-    setEditCategory(post.category);
-    setEditContent(post.content);
-    setEditImageUrl(post.imageUrl ?? "");
-    setFeedback(null);
-  }
-
-  async function handleUpdate(id: number) {
-    if (!isAdmin) return;
-    setBusyId(id);
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/posts/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: editTitle,
-          category: editCategory,
-          content: editContent,
-          imageUrl: editImageUrl ? editImageUrl : null,
-        }),
-      });
-      const raw = await res.text();
-      const data = raw ? JSON.parse(raw) : {};
-      if (!res.ok) {
-        setFeedback(data.error ?? `Gagal mengubah berita (HTTP ${res.status}).`);
-      } else {
-        setPosts((prev) =>
-          prev.map((p) => (p.id === id ? { ...p, ...data.post } : p))
+        throw new Error(
+          data?.error ?? `Berita belum tersimpan (HTTP ${res.status}). Coba lagi.`,
         );
-        setEditingId(null);
-        setFeedback("Berita berhasil diperbarui.");
       }
+      if (id !== null) {
+        setPosts(
+          (prev) =>
+            prev?.map((p) => (p.id === id ? { ...p, ...fields, ...data?.post } : p)) ??
+            prev,
+        );
+      } else if (data?.post) {
+        setPosts((prev) => [data.post, ...(prev ?? [])]);
+      } else {
+        await load();
+      }
+      setDraft(null);
+      setNotice({
+        tone: "success",
+        text: id === null ? "Berita diterbitkan." : "Perubahan berita tersimpan.",
+      });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Kesalahan jaringan.");
+      setFormError(err instanceof Error ? err.message : "Kesalahan jaringan.");
     } finally {
-      setBusyId(null);
+      setSaving(false);
     }
   }
 
-  async function handleDelete(id: number) {
-    if (!isAdmin) return;
-    setBusyId(id);
-    setFeedback(null);
+  async function deletePost(post: PostItem) {
+    if (!isAdmin || deleting) return;
+    if (!window.confirm(`Hapus "${post.title}"? Tindakan ini tidak bisa dibatalkan.`))
+      return;
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/posts/${id}`, { method: "DELETE" });
-      const raw = await res.text();
-      const data = raw ? JSON.parse(raw) : {};
+      const res = await fetch(`/api/posts/${post.id}`, { method: "DELETE" });
       if (!res.ok) {
-        setFeedback(data.error ?? `Gagal menghapus berita (HTTP ${res.status}).`);
-      } else {
-        setPosts((prev) => prev.filter((p) => p.id !== id));
-        setFeedback("Berita berhasil dihapus.");
+        throw new Error(
+          parseJson(await res.text())?.error ??
+            `Berita gagal dihapus (HTTP ${res.status}).`,
+        );
       }
+      setPosts((prev) => prev?.filter((p) => p.id !== post.id) ?? prev);
+      setNotice({ tone: "success", text: "Berita dihapus." });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Kesalahan jaringan.");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Kesalahan jaringan.",
+      });
     } finally {
-      setBusyId(null);
+      setDeleting(false);
+      closeReader();
     }
   }
+
+  const titleLink =
+    "after:absolute after:inset-0 after:rounded-2xl hover:underline hover:decoration-white/50 hover:underline-offset-4 focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-cyan-300";
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#060913] px-4 py-8 text-slate-100 sm:px-6">
-      <style>{`
-        @keyframes hmsFadeUp {
-          from {
-            opacity: 0;
-            transform: translateY(18px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        @keyframes hmsFloatSlow {
-          0%, 100% {
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-          50% {
-            transform: translate3d(0, -18px, 0) scale(1.04);
-          }
-        }
-        @keyframes hmsPulseRing {
-          0%, 100% {
-            opacity: 0.55;
-            transform: scale(1);
-          }
-          50% {
-            opacity: 1;
-            transform: scale(1.35);
-          }
-        }
-        .hms-fade-up {
-          animation: hmsFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-        .hms-float {
-          animation: hmsFloatSlow 11s ease-in-out infinite;
-        }
-        .hms-pulse-dot {
-          animation: hmsPulseRing 2.6s ease-in-out infinite;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .hms-fade-up,
-          .hms-float,
-          .hms-pulse-dot {
-            animation: none !important;
-          }
-        }
-      `}</style>
+    <div className="relative isolate min-h-screen bg-[#081018] text-slate-100">
+      <Backdrop />
 
-      {/* Multi-layered editorial ambient mesh */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="hms-float absolute -top-44 left-1/2 h-[26rem] w-[52rem] -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-500/18 via-indigo-500/18 to-fuchsia-500/12 blur-3xl" />
-        <div
-          className="hms-float absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-emerald-500/12 blur-3xl"
-          style={{ animationDelay: "-4s" }}
-        />
-        <div
-          className="absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.65) 1px, transparent 0)",
-            backgroundSize: "24px 24px",
-          }}
-        />
+      <div className="pointer-events-none fixed inset-x-4 top-4 z-50 flex justify-end sm:left-auto sm:right-6 sm:top-20 sm:w-96">
+        {notice && (
+          <div
+            role={notice.tone === "error" ? "alert" : "status"}
+            className={`pointer-events-auto flex w-full items-center gap-3 rounded-xl border py-2 pl-4 pr-2 text-sm shadow-2xl shadow-black/60 ${NOTICE_STYLES[notice.tone]}`}
+          >
+            <p className="min-w-0 flex-1 break-words">{notice.text}</p>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className={`min-h-[44px] rounded-lg px-3 font-medium hover:bg-white/10 ${FOCUS_RING}`}
+            >
+              Tutup
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="relative mx-auto max-w-4xl space-y-6">
-        <header className="hms-fade-up relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-2xl shadow-black/40 backdrop-blur-xl">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-200">
-                <span className="hms-pulse-dot h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                HMS UNTAG Samarinda
-              </div>
-              <h1 className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-xl font-bold tracking-tight text-transparent sm:text-2xl">
-                Berita Organisasi HMS
-              </h1>
-              <p className="text-xs text-slate-400 sm:text-sm">
-                Publikasi kegiatan, kajian, dan informasi divisi
-              </p>
-            </div>
-
-            <nav className="flex flex-wrap items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/65 p-1 text-xs sm:text-sm">
-              <Link
-                href="/"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Beranda
-              </Link>
-              <Link
-                href="/anggota"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Anggota
-              </Link>
-              <Link
-                href="/struktur"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Struktur
-              </Link>
-              {isSignedIn ? (
-                <>
-                  <Link
-                    href="/dashboard"
-                    className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-                  >
-                    Dashboard
-                  </Link>
-                  <div className="ml-0.5 flex items-center rounded-full border border-cyan-400/30 bg-slate-900 p-0.5">
-                    <UserButton />
-                  </div>
-                </>
-              ) : (
+      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+          <Link
+            href="/"
+            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
+          >
+            HMS UNTAG Samarinda
+          </Link>
+          <nav
+            aria-label="Navigasi utama"
+            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
+          >
+            {NAV_LINKS.map((item) => {
+              const current = item.href === "/berita";
+              return (
                 <Link
-                  href="/dashboard"
-                  className="rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-3.5 py-1.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.98]"
+                  key={item.href}
+                  href={item.href}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm transition-colors hover:bg-white/10 hover:text-white ${
+                    current ? "font-semibold text-white" : "text-slate-200"
+                  } ${FOCUS_RING}`}
                 >
-                  Portal Anggota
+                  {item.label}
                 </Link>
-              )}
-            </nav>
+              );
+            })}
+          </nav>
+          <div className="ml-auto flex items-center gap-3">
+            <Link href="/dashboard" className={SECONDARY_BUTTON}>
+              {isSignedIn ? "Dashboard" : "Portal Anggota"}
+            </Link>
+            {isSignedIn && <UserButton />}
           </div>
-        </header>
+        </div>
+      </header>
 
-        <section
-          className="hms-fade-up flex flex-col gap-3 rounded-3xl border border-white/10 bg-slate-900/60 p-4 shadow-xl shadow-black/25 backdrop-blur-xl sm:flex-row sm:items-center"
-          style={{ animationDelay: "90ms" }}
-        >
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari judul, isi, atau penulis berita..."
-            className="flex-1 rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-          />
-          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-slate-950/65 p-1">
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  selectedCategory === cat
-                    ? "bg-gradient-to-r from-cyan-500 to-indigo-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                    : "text-slate-300 hover:bg-white/10 hover:text-white"
+      <main className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 sm:pb-28 sm:pt-14">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+          <div>
+            <h1 className="text-balance text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
+              Berita dan pengumuman
+            </h1>
+            <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-200">
+              Kegiatan, kajian, dan informasi divisi HMS UNTAG Samarinda.
+            </p>
+          </div>
+          {isSignedIn ? (
+            <button
+              type="button"
+              onClick={() => openEditor()}
+              className={`min-h-[48px] rounded-lg bg-white px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 ${FOCUS_RING}`}
+            >
+              Tulis berita
+            </button>
+          ) : (
+            <Link href="/dashboard" className={TEXT_BUTTON}>
+              Masuk untuk menulis berita
+            </Link>
+          )}
+        </div>
+
+        {loadError ? (
+          <div role="alert" className={`mt-10 max-w-xl p-6 ${PANEL}`}>
+            <h2 className="text-lg font-semibold text-white">
+              Berita belum bisa ditampilkan
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className={`mt-5 ${SECONDARY_BUTTON}`}
+            >
+              Muat ulang
+            </button>
+          </div>
+        ) : !posts ? (
+          <div role="status" className="mt-10 space-y-6">
+            <span className="sr-only">Memuat berita...</span>
+            <div className="h-12 rounded-lg bg-white/5 motion-safe:animate-pulse" />
+            <div className="h-80 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+            <div className="h-28 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+          </div>
+        ) : posts.length === 0 ? (
+          <p className={`mt-10 p-6 text-base text-slate-200 ${PANEL}`}>
+            Belum ada berita yang dipublikasikan.
+          </p>
+        ) : (
+          <>
+            <div className="mt-10 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+              <input
+                type="search"
+                aria-label="Cari berita"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setLimit(PAGE_SIZE);
+                }}
+                placeholder="Cari judul, isi, atau penulis"
+                className={INPUT}
+              />
+              <div
+                role="group"
+                aria-label="Saring menurut kategori"
+                className="flex flex-wrap gap-2"
+              >
+                {[ALL, ...CATEGORIES].map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={category === item}
+                    onClick={() => {
+                      setCategory(item);
+                      setLimit(PAGE_SIZE);
+                    }}
+                    className={`min-h-[44px] rounded-lg border px-4 text-sm font-medium transition-colors ${
+                      category === item
+                        ? "border-white bg-white text-slate-950"
+                        : "border-white/20 text-slate-200 hover:bg-white/10 hover:text-white"
+                    } ${FOCUS_RING}`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p
+              role="status"
+              className={filtering ? "mt-5 text-sm text-slate-300" : "sr-only"}
+            >
+              {filtered.length} berita ditemukan
+            </p>
+
+            {lead && (
+              <article
+                className={`relative mt-6 grid overflow-hidden transition-colors hover:border-white/40 ${PANEL} ${
+                  lead.imageUrl ? "lg:grid-cols-[1.25fr_1fr]" : ""
                 }`}
               >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </section>
+                {lead.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={lead.imageUrl}
+                    alt=""
+                    className="aspect-[16/10] h-full w-full bg-black/30 object-cover"
+                  />
+                )}
+                <div className="flex min-w-0 flex-col p-6 sm:p-8">
+                  <Meta post={lead} />
+                  <h2 className="mt-3 text-balance break-words text-2xl font-semibold leading-tight text-white sm:text-4xl">
+                    <a
+                      href={postHash(lead.id)}
+                      onClick={(e) => openReader(e, lead.id)}
+                      className={titleLink}
+                    >
+                      {lead.title}
+                    </a>
+                  </h2>
+                  <p className="mt-4 line-clamp-4 max-w-prose break-words text-base leading-relaxed text-slate-200">
+                    {lead.excerpt || lead.content}
+                  </p>
+                  <p className="mt-auto pt-6 text-sm text-slate-300">
+                    Oleh {lead.authorName}
+                  </p>
+                </div>
+              </article>
+            )}
 
-        {canAddPost ? (
-          <form
-            onSubmit={handlePublish}
-            className="hms-fade-up relative overflow-hidden space-y-4 rounded-3xl border border-white/10 bg-slate-900/65 p-6 shadow-2xl shadow-black/35 backdrop-blur-xl"
-            style={{ animationDelay: "150ms" }}
-          >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                  {isAdmin ? `Mode Admin · ${ADMIN_EMAIL}` : "Akses Anggota / User"}
-                </p>
-                <h2 className="text-base font-semibold text-white">Tambah Berita Baru</h2>
-              </div>
-              {!isAdmin && (
-                <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-slate-300">
-                  Edit & hapus khusus {ADMIN_EMAIL}
-                </span>
-              )}
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <input
-                required
-                placeholder="Judul berita..."
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="sm:col-span-2 rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-              />
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="rounded-2xl border border-white/10 bg-slate-950/75 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-              >
-                <option value="Pengumuman">Pengumuman</option>
-                <option value="Kegiatan">Kegiatan</option>
-                <option value="Akademik">Akademik</option>
-                <option value="Divisi">Divisi</option>
-              </select>
-            </div>
-
-            <textarea
-              required
-              rows={4}
-              placeholder="Tulis isi berita organisasi..."
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-            />
-
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={uploadingImage}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) uploadPostImage(file, (url) => setImageUrl(url));
-                  e.target.value = "";
-                }}
-                className="text-xs text-slate-300 file:mr-3 file:cursor-pointer file:rounded-xl file:border file:border-cyan-400/30 file:bg-cyan-500/15 file:px-3.5 file:py-1.5 file:text-xs file:font-medium file:text-cyan-100 hover:file:bg-cyan-500/25 transition"
-              />
-              {imageUrl && (
+            {filtered.length === 0 ? (
+              <div className={`mt-6 p-6 ${PANEL}`}>
+                <p className="text-base text-slate-200">Tidak ada berita yang cocok.</p>
                 <button
                   type="button"
-                  onClick={() => setImageUrl("")}
-                  className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1 text-xs text-rose-200 transition hover:bg-rose-500/20"
+                  onClick={() => {
+                    setQuery("");
+                    setCategory(ALL);
+                  }}
+                  className={`mt-2 ${TEXT_BUTTON}`}
                 >
-                  Hapus gambar
+                  Tampilkan semua berita
                 </button>
-              )}
-            </div>
-
-            {imageUrl && (
-              <img
-                src={imageUrl}
-                alt="Preview sampul"
-                className="max-h-56 w-full rounded-2xl border border-white/10 object-cover"
-              />
+              </div>
+            ) : (
+              rows.length > 0 && (
+                <ul className="mt-8 border-t border-white/20">
+                  {rows.map((post) => (
+                    <li
+                      key={post.id}
+                      className="relative flex gap-5 border-b border-white/20 py-6 sm:gap-8"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <Meta post={post} />
+                        <h2 className="mt-2 text-balance break-words text-lg font-semibold leading-snug text-white sm:text-xl">
+                          <a
+                            href={postHash(post.id)}
+                            onClick={(e) => openReader(e, post.id)}
+                            className={titleLink}
+                          >
+                            {post.title}
+                          </a>
+                        </h2>
+                        <p className="mt-2 line-clamp-2 max-w-prose break-words text-base leading-relaxed text-slate-300">
+                          {post.excerpt || post.content}
+                        </p>
+                        <p className="mt-3 text-sm text-slate-300">
+                          Oleh {post.authorName}
+                        </p>
+                      </div>
+                      {post.imageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={post.imageUrl}
+                          alt=""
+                          loading="lazy"
+                          className="h-24 w-24 shrink-0 rounded-xl bg-black/30 object-cover sm:h-36 sm:w-56"
+                        />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )
             )}
 
-            {feedback && (
-              <p className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200">
-                {feedback}
+            {filtered.length > limit && (
+              <button
+                type="button"
+                onClick={() => setLimit((n) => n + PAGE_SIZE)}
+                className={`mt-8 ${SECONDARY_BUTTON}`}
+              >
+                Tampilkan {Math.min(PAGE_SIZE, filtered.length - limit)} berita lagi
+              </button>
+            )}
+          </>
+        )}
+      </main>
+
+      <footer className="border-t border-white/15 bg-black/20">
+        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-300 sm:px-6">
+          <p className="font-semibold text-white">Himpunan Mahasiswa Sipil</p>
+          <p className="mt-1">Universitas 17 Agustus 1945 Samarinda</p>
+        </div>
+      </footer>
+
+      {posts && openId !== null && (
+        <Modal labelledBy="baca-judul" onClose={closeReader} className="max-w-3xl">
+          <div className="sticky top-0 z-10 flex items-center justify-end gap-2 border-b border-white/15 bg-[#0f212c] px-4 py-2 sm:px-6">
+            {openPost && (
+              <button
+                type="button"
+                onClick={() => void share(openPost)}
+                className={`mr-auto min-h-[44px] rounded-lg px-3 text-sm font-medium text-slate-100 hover:bg-white/10 ${FOCUS_RING}`}
+              >
+                <span aria-live="polite">
+                  {shared === openPost.id ? "Tautan tersalin" : "Bagikan"}
+                </span>
+              </button>
+            )}
+            {openPost && isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openEditor(openPost)}
+                  className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-slate-100 hover:bg-white/10 ${FOCUS_RING}`}
+                >
+                  Ubah
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void deletePost(openPost)}
+                  className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-rose-200 hover:bg-rose-400/15 disabled:opacity-60 ${FOCUS_RING}`}
+                >
+                  {deleting ? "Menghapus..." : "Hapus"}
+                </button>
+              </>
+            )}
+            <button type="button" onClick={closeReader} className={SECONDARY_BUTTON}>
+              Tutup
+            </button>
+          </div>
+          {openPost ? (
+            <article className="px-5 pb-10 pt-6 sm:px-10 sm:pt-8">
+              <Meta post={openPost} />
+              <h2
+                id="baca-judul"
+                className="mt-3 text-balance break-words text-3xl font-semibold leading-tight text-white sm:text-4xl"
+              >
+                {openPost.title}
+              </h2>
+              <p className="mt-3 text-sm text-slate-300">Oleh {openPost.authorName}</p>
+              {openPost.imageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={openPost.imageUrl}
+                  alt={`Sampul berita: ${openPost.title}`}
+                  className="mt-6 max-h-[70vh] w-full rounded-xl bg-black/30 object-contain"
+                />
+              )}
+              <div className="mt-6 max-w-prose">
+                <RichText text={openPost.content} />
+              </div>
+            </article>
+          ) : (
+            <div className="px-5 py-10 sm:px-10">
+              <h2 id="baca-judul" className="text-xl font-semibold text-white">
+                Berita tidak ditemukan
+              </h2>
+              <p className="mt-2 text-base text-slate-300">
+                Berita ini mungkin sudah dihapus atau tautannya salah.
+              </p>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {isSignedIn && draft && (
+        <Modal labelledBy="tulis-judul" onClose={closeEditor} className="max-w-2xl">
+          <form onSubmit={savePost} className="space-y-5 p-5 sm:p-6">
+            <h2 id="tulis-judul" className="text-xl font-semibold text-white">
+              {draft.id === null ? "Tulis berita" : "Ubah berita"}
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-[1fr_180px]">
+              <div>
+                <label htmlFor="draft-title" className={LABEL}>
+                  Judul
+                </label>
+                <input
+                  id="draft-title"
+                  required
+                  autoComplete="off"
+                  value={draft.title}
+                  onChange={(e) => patchDraft({ title: e.target.value })}
+                  className={INPUT}
+                />
+              </div>
+              <div>
+                <label htmlFor="draft-category" className={LABEL}>
+                  Kategori
+                </label>
+                <select
+                  id="draft-category"
+                  value={draft.category}
+                  onChange={(e) => patchDraft({ category: e.target.value })}
+                  className={`${INPUT} [&>option]:bg-[#0f212c]`}
+                >
+                  {[...new Set([...CATEGORIES, draft.category])].map((item) => (
+                    <option key={item}>{item}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="draft-content" className={LABEL}>
+                Isi berita
+              </label>
+              <textarea
+                id="draft-content"
+                required
+                rows={9}
+                value={draft.content}
+                onChange={(e) => patchDraft({ content: e.target.value })}
+                className={`${INPUT} h-auto py-3 leading-relaxed`}
+              />
+            </div>
+            <div>
+              <p className={LABEL}>Gambar sampul (opsional)</p>
+              {draft.imageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={draft.imageUrl}
+                  alt="Pratinjau sampul"
+                  className="mb-3 max-h-56 w-full rounded-xl bg-black/30 object-contain"
+                />
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <label
+                  className={`relative inline-flex min-h-[44px] items-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cyan-300 ${
+                    busy
+                      ? "cursor-not-allowed opacity-60"
+                      : "cursor-pointer hover:bg-white/15"
+                  }`}
+                >
+                  {uploading
+                    ? "Mengunggah..."
+                    : draft.imageUrl
+                      ? "Ganti gambar"
+                      : "Unggah gambar"}
+                  <input
+                    id="draft-image"
+                    type="file"
+                    accept={PHOTO_TYPES.join(",")}
+                    disabled={busy}
+                    onChange={(e) => {
+                      void uploadImage(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+                {draft.imageUrl && !busy && (
+                  <button
+                    type="button"
+                    onClick={() => patchDraft({ imageUrl: "" })}
+                    className={`min-h-[44px] rounded-lg px-3 text-sm font-medium text-slate-200 hover:bg-white/10 ${FOCUS_RING}`}
+                  >
+                    Hapus gambar
+                  </button>
+                )}
+                <span className="text-sm text-slate-300">
+                  JPG, PNG, atau WebP, maksimal {MAX_PHOTO_MB} MB.
+                </span>
+              </div>
+            </div>
+            {formError && (
+              <p
+                role="alert"
+                className={`rounded-lg border px-4 py-3 text-sm ${NOTICE_STYLES.error}`}
+              >
+                {formError}
               </p>
             )}
-
-            <button
-              disabled={submitting || uploadingImage}
-              type="submit"
-              className="rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
-            >
-              {submitting ? "Mempublikasikan..." : "Publikasikan Berita"}
-            </button>
-          </form>
-        ) : (
-          <div className="hms-fade-up flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/10 bg-slate-900/55 px-5 py-4 text-sm text-slate-300 backdrop-blur-xl">
-            <span>Masuk ke Portal Anggota untuk menambahkan berita organisasi.</span>
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
-            >
-              Masuk Sekarang
-            </Link>
-          </div>
-        )}
-
-        {feedback && !canAddPost && (
-          <p className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200">
-            {feedback}
-          </p>
-        )}
-
-        {loading ? (
-          <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-6 backdrop-blur-xl">
-            <div className="flex items-center gap-3">
-              <span className="h-2.5 w-2.5 animate-ping rounded-full bg-cyan-400" />
-              <p className="text-sm text-slate-300">Memuat berita...</p>
-            </div>
-          </div>
-        ) : filteredPosts.length === 0 ? (
-          <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-6 text-sm text-slate-400 backdrop-blur-xl">
-            Belum ada berita yang cocok.
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {filteredPosts.map((post, idx) => (
-              <article
-                key={post.id}
-                style={{ animationDelay: `${180 + idx * 70}ms` }}
-                className="hms-fade-up group relative space-y-3.5 overflow-hidden rounded-3xl border border-white/10 bg-slate-900/65 p-6 shadow-2xl shadow-black/30 backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-cyan-400/35"
+            <div className="flex justify-end gap-3 border-t border-white/15 pt-5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={closeEditor}
+                className={SECONDARY_BUTTON}
               >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/0 to-transparent transition duration-300 group-hover:via-cyan-400/60"
-                />
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                  <span className="rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-0.5 font-medium text-cyan-200">
-                    {post.category}
-                  </span>
-                  <span>Oleh {post.authorName}</span>
-                </div>
-
-                {editingId === post.id && isAdmin ? (
-                  <div className="space-y-3">
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <input
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        className="sm:col-span-2 rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2 text-sm text-white outline-none focus:border-cyan-400/70"
-                      />
-                      <select
-                        value={editCategory}
-                        onChange={(e) => setEditCategory(e.target.value)}
-                        className="rounded-2xl border border-white/10 bg-slate-950/80 px-3.5 py-2 text-sm text-white outline-none focus:border-cyan-400/70"
-                      >
-                        <option value="Pengumuman">Pengumuman</option>
-                        <option value="Kegiatan">Kegiatan</option>
-                        <option value="Akademik">Akademik</option>
-                        <option value="Divisi">Divisi</option>
-                      </select>
-                    </div>
-                    <textarea
-                      rows={4}
-                      value={editContent}
-                      onChange={(e) => setEditContent(e.target.value)}
-                      className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2 text-sm text-white outline-none focus:border-cyan-400/70"
-                    />
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={uploadingImage}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) uploadPostImage(file, (url) => setEditImageUrl(url));
-                        e.target.value = "";
-                      }}
-                      className="text-xs text-slate-300 file:mr-3 file:cursor-pointer file:rounded-xl file:border file:border-cyan-400/30 file:bg-cyan-500/15 file:px-3.5 file:py-1.5 file:text-xs file:font-medium file:text-cyan-100"
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        disabled={busyId === post.id || uploadingImage}
-                        onClick={() => handleUpdate(post.id)}
-                        className="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
-                      >
-                        Simpan Perubahan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-1.5 text-xs text-slate-200 transition hover:bg-white/15"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    {post.imageUrl && (
-                      <img
-                        src={post.imageUrl}
-                        alt={post.title}
-                        className="max-h-72 w-full rounded-2xl border border-white/10 object-cover"
-                      />
-                    )}
-                    <h2 className="text-lg font-semibold text-white">{post.title}</h2>
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300">
-                      {post.content}
-                    </p>
-                    {isAdmin && (
-                      <div className="flex gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(post)}
-                          className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === post.id}
-                          onClick={() => handleDelete(post.id)}
-                          className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
-      </div>
-    </main>
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className={`min-h-[44px] rounded-lg bg-white px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+              >
+                {saving ? "Menyimpan..." : draft.id === null ? "Terbitkan" : "Simpan"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
   );
 }
