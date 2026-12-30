@@ -15,6 +15,39 @@ type MemberForm = {
   avatarUrl: string;
 };
 
+type Notice = {
+  tone: "success" | "info" | "error";
+  text: string;
+};
+
+const NAV_LINKS = [
+  { href: "/", label: "Beranda" },
+  { href: "/anggota", label: "Anggota" },
+  { href: "/berita", label: "Berita" },
+  { href: "/struktur", label: "Struktur" },
+];
+
+const STATUS_OPTIONS: MemberForm["status"][] = ["Aktif", "Alumni"];
+
+const NOTICE_STYLES: Record<Notice["tone"], string> = {
+  success: "border-emerald-400/30 bg-emerald-400/10 text-emerald-100",
+  info: "border-cyan-400/30 bg-cyan-400/10 text-cyan-100",
+  error: "border-rose-400/40 bg-rose-400/10 text-rose-100",
+};
+
+const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
+
+const PANEL = "rounded-2xl border border-white/10 bg-[#12161f]";
+
+const LABEL = "mb-2 block text-sm font-medium text-slate-200";
+
+// text-base di ponsel mencegah iOS Safari melakukan zoom otomatis saat input difokus.
+const INPUT =
+  "h-12 w-full rounded-lg border border-white/15 bg-[#0b0e14] px-3.5 text-base text-white placeholder:text-slate-500 outline-none transition-colors hover:border-white/25 focus:border-cyan-300 focus:ring-2 focus:ring-cyan-300/25 sm:text-sm";
+
+const SECONDARY_BUTTON = `inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-medium text-slate-100 transition-colors hover:bg-white/10 ${FOCUS_RING}`;
+
 export default function DashboardPage() {
   const router = useRouter();
   const { user } = useUser();
@@ -34,7 +67,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   async function loadMember() {
     const res = await fetch("/api/members", { cache: "no-store" });
@@ -82,11 +115,12 @@ export default function DashboardPage() {
   }, [clerkEmail]);
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
 
     setUploading(true);
-    setMessage(null);
+    setNotice(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -96,28 +130,40 @@ export default function DashboardPage() {
       const raw = await res.text();
       const data = raw ? JSON.parse(raw) : {};
       if (!res.ok || !data.url) {
-        setMessage(data.error ?? `Gagal upload foto (HTTP ${res.status}).`);
+        setNotice({
+          tone: "error",
+          text: data.error ?? `Gagal upload foto (HTTP ${res.status}).`,
+        });
       } else {
         setForm((prev) => ({ ...prev, avatarUrl: data.url }));
-        setMessage("Foto terunggah ke R2. Klik Simpan Biodata untuk menyimpan.");
+        setNotice({
+          tone: "info",
+          text: "Foto terunggah. Klik Simpan Biodata untuk menyimpan.",
+        });
       }
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Kesalahan saat upload.");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Kesalahan saat upload.",
+      });
     } finally {
       setUploading(false);
-      e.target.value = "";
+      input.value = "";
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!verifiedEmail) {
-      setMessage("Verifikasi OTP email terlebih dahulu sebelum menyimpan biodata.");
+      setNotice({
+        tone: "error",
+        text: "Verifikasi OTP email terlebih dahulu sebelum menyimpan biodata.",
+      });
       return;
     }
 
     setSaving(true);
-    setMessage(null);
+    setNotice(null);
 
     try {
       const res = await fetch("/api/members", {
@@ -142,7 +188,10 @@ export default function DashboardPage() {
       }
 
       if (!res.ok) {
-        setMessage(data.error ?? `Gagal menyimpan (HTTP ${res.status}).`);
+        setNotice({
+          tone: "error",
+          text: data.error ?? `Gagal menyimpan (HTTP ${res.status}).`,
+        });
       } else {
         const refreshed = await loadMember();
         const stillVerified = Boolean(
@@ -156,271 +205,325 @@ export default function DashboardPage() {
           );
           setShowOtpBox(false);
         }
-        setMessage("Biodata dan status verifikasi tersimpan.");
+        setNotice({
+          tone: "success",
+          text: "Biodata dan status verifikasi tersimpan.",
+        });
         router.refresh();
       }
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Kesalahan jaringan.");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Kesalahan jaringan.",
+      });
     } finally {
       setSaving(false);
     }
   }
 
+  const initial = form.fullName.trim().charAt(0).toUpperCase();
+
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#060913] text-slate-100 px-4 py-8 sm:px-6">
-      {/* Multi-layered editorial ambient mesh */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 h-96 w-[48rem] -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-500/15 via-indigo-500/15 to-fuchsia-500/10 blur-3xl" />
-        <div className="absolute bottom-[-8rem] right-[-6rem] h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
-        <div
-          className="absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.6) 1px, transparent 0)",
-            backgroundSize: "24px 24px",
-          }}
-        />
-      </div>
+    <div className="min-h-screen bg-[#0b0e14] text-slate-100">
+      <header className="z-20 border-b border-white/10 bg-[#0b0e14] md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+          <Link
+            href="/"
+            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
+          >
+            HMS UNTAG Samarinda
+          </Link>
 
-      <div className="relative mx-auto max-w-2xl space-y-6">
-        <header className="group relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-2xl shadow-black/40 backdrop-blur-xl">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-500/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                HMS UNTAG Samarinda
-              </div>
-              <h1 className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-xl sm:text-2xl font-semibold tracking-tight text-transparent">
-                Dashboard Anggota HMS
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-400">Kelola biodata keanggotaan</p>
-            </div>
+          <nav
+            aria-label="Navigasi utama"
+            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
+          >
+            {NAV_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm text-slate-300 transition-colors hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
 
-            <nav className="flex flex-wrap items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/60 p-1 text-xs sm:text-sm">
-              <Link
-                href="/"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Beranda
-              </Link>
-              <Link
-                href="/anggota"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Anggota
-              </Link>
-              <Link
-                href="/berita"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Berita
-              </Link>
-              <Link
-                href="/struktur"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Struktur
-              </Link>
-              <div className="ml-0.5 flex items-center rounded-full border border-cyan-400/30 bg-slate-900 p-0.5">
-                <UserButton />
-              </div>
-            </nav>
+          <div className="ml-auto flex h-16 items-center">
+            <UserButton />
           </div>
-        </header>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+        <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+          Dashboard Anggota
+        </h1>
+        <p className="mt-2 text-base text-slate-400">Kelola biodata keanggotaan HMS.</p>
 
         {loading ? (
-          <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-6 backdrop-blur-xl">
-            <div className="flex items-center gap-3">
-              <span className="h-2.5 w-2.5 animate-ping rounded-full bg-cyan-400" />
-              <p className="text-sm text-slate-300">Memuat data...</p>
-            </div>
+          <div role="status" className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+            <span className="sr-only">Memuat data...</span>
+            <div className="h-80 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
+            <div className="h-[28rem] rounded-2xl bg-white/5 motion-safe:animate-pulse" />
           </div>
         ) : (
-          <div className="space-y-4">
-            {verifiedEmail && !showOtpBox ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-slate-900/70 px-4 py-3.5 text-xs shadow-lg shadow-emerald-950/30 backdrop-blur-md">
-                <span className="flex items-center gap-2.5 text-emerald-200">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]" />
-                  Status Akun: <strong className="text-white">Verified ({verifiedEmail})</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowOtpBox(true)}
-                  className="rounded-xl border border-emerald-300/30 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-medium text-emerald-100 transition hover:bg-emerald-500/25"
+          <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+            {/* Kartu anggota: ikut berubah saat formulir diisi */}
+            <section
+              aria-label="Pratinjau kartu anggota"
+              className="overflow-hidden rounded-2xl bg-[#0f4556] lg:sticky lg:top-24"
+            >
+              <div className="flex items-center justify-between gap-3 px-6 pt-6 text-sm">
+                <span className="font-medium text-cyan-50">Kartu Anggota</span>
+                <span
+                  className={`rounded-md px-2.5 py-1 font-medium ${
+                    form.status === "Aktif"
+                      ? "bg-cyan-200 text-cyan-950"
+                      : "bg-black/25 text-cyan-50"
+                  }`}
                 >
-                  Verifikasi Ulang
-                </button>
+                  {form.status}
+                </span>
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between rounded-2xl border border-amber-400/25 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-slate-900/70 px-4 py-3.5 text-xs backdrop-blur-md">
-                  <span className="flex items-center gap-2.5 text-amber-200">
-                    <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]" />
-                    Status Akun: <strong className="text-white">Belum Verified</strong>
-                  </span>
+
+              <div className="flex items-center gap-4 px-6 py-6 lg:block">
+                {form.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={form.avatarUrl}
+                    alt="Foto profil"
+                    className="h-24 w-24 shrink-0 rounded-xl object-cover lg:h-32 lg:w-32"
+                  />
+                ) : (
+                  <div
+                    aria-hidden="true"
+                    className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl bg-black/20 text-4xl font-semibold text-cyan-100 lg:h-32 lg:w-32"
+                  >
+                    {initial || "?"}
+                  </div>
+                )}
+                <div className="min-w-0 lg:mt-5">
+                  <p className="break-words text-xl font-semibold leading-snug text-white lg:text-2xl">
+                    {form.fullName || "Nama belum diisi"}
+                  </p>
+                  <p className="mt-1 break-words text-sm tabular-nums text-cyan-100">
+                    {form.nim ? `NIM ${form.nim}` : "NIM belum diisi"}
+                  </p>
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-4 bg-black/20 px-6 py-4 text-sm">
+                <div className="min-w-0">
+                  <dt className="text-cyan-100/80">Angkatan</dt>
+                  <dd className="mt-0.5 break-words font-medium tabular-nums text-white">
+                    {form.batchYear || "-"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-cyan-100/80">Divisi</dt>
+                  <dd className="mt-0.5 break-words font-medium text-white">
+                    {form.division || "-"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            <div className="min-w-0 space-y-6">
+              <section aria-labelledby="verifikasi-judul" className={PANEL}>
+                <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:px-6">
+                  <div className="min-w-0">
+                    <h2
+                      id="verifikasi-judul"
+                      className="flex items-center gap-2.5 text-base font-semibold text-white"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          verifiedEmail ? "bg-emerald-400" : "bg-amber-400"
+                        }`}
+                      />
+                      {verifiedEmail ? "Email terverifikasi" : "Email belum terverifikasi"}
+                    </h2>
+                    <p className="mt-1 break-words text-sm text-slate-400">
+                      {verifiedEmail ??
+                        "Masukkan kode OTP agar biodata bisa disimpan."}
+                    </p>
+                  </div>
                   {verifiedEmail && (
                     <button
                       type="button"
-                      onClick={() => setShowOtpBox(false)}
-                      className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] text-slate-100 transition hover:bg-white/20"
+                      onClick={() => setShowOtpBox((open) => !open)}
+                      className={SECONDARY_BUTTON}
                     >
-                      Batal
+                      {showOtpBox ? "Batal" : "Verifikasi Ulang"}
                     </button>
                   )}
                 </div>
 
-                <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-1.5 backdrop-blur-xl">
-                  <OtpVerificationBox
-                    defaultEmail={verifiedEmail ?? clerkEmail}
-                    defaultName={clerkName}
-                    purpose="verify"
-                    onVerified={(email: string) => {
-                      setVerifiedEmail(email.trim().toLowerCase());
-                      setShowOtpBox(false);
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            <form
-              onSubmit={handleSubmit}
-              className="relative overflow-hidden space-y-5 rounded-3xl border border-white/10 bg-slate-900/65 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl"
-            >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-24 -top-24 h-56 w-56 rounded-full bg-indigo-500/15 blur-3xl"
-              />
-
-              <div className="relative flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-gradient-to-br from-slate-950/90 to-slate-900/60 p-4">
-                {form.avatarUrl ? (
-                  <img
-                    src={form.avatarUrl}
-                    alt="Foto profil"
-                    className="h-16 w-16 rounded-2xl object-cover ring-2 ring-cyan-400/50 border border-white/15"
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-cyan-400/35 bg-gradient-to-br from-cyan-500/10 to-indigo-500/10 text-xs font-medium text-cyan-200">
-                    Foto
+                {(!verifiedEmail || showOtpBox) && (
+                  <div className="border-t border-white/10 p-3 sm:p-4">
+                    <OtpVerificationBox
+                      defaultEmail={verifiedEmail ?? clerkEmail}
+                      defaultName={clerkName}
+                      purpose="verify"
+                      onVerified={(email: string) => {
+                        setVerifiedEmail(email.trim().toLowerCase());
+                        setShowOtpBox(false);
+                      }}
+                    />
                   </div>
                 )}
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-medium text-white">
-                    Foto Profil (R2)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploading}
-                    onChange={handleAvatarUpload}
-                    className="text-xs text-slate-300 file:mr-3 file:cursor-pointer file:rounded-xl file:border file:border-cyan-400/30 file:bg-cyan-500/15 file:px-3.5 file:py-1.5 file:text-xs file:font-medium file:text-cyan-100 hover:file:bg-cyan-500/25 transition"
-                  />
-                  {uploading && (
-                    <p className="text-xs text-cyan-300">Mengunggah foto...</p>
+              </section>
+
+              <form onSubmit={handleSubmit} className={PANEL}>
+                <div className="space-y-6 p-5 sm:p-6">
+                  <h2 className="text-lg font-semibold text-white">Biodata</h2>
+
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-medium text-slate-200">Foto profil</p>
+                      <p id="foto-bantuan" className="mt-1 text-sm text-slate-400">
+                        JPG, PNG, atau WebP.
+                      </p>
+                    </div>
+                    <label
+                      className={`relative inline-flex min-h-[44px] items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-medium text-slate-100 transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cyan-300 ${
+                        uploading
+                          ? "cursor-not-allowed opacity-60"
+                          : "cursor-pointer hover:bg-white/10"
+                      }`}
+                    >
+                      {uploading
+                        ? "Mengunggah foto..."
+                        : form.avatarUrl
+                          ? "Ganti foto"
+                          : "Unggah foto"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        aria-describedby="foto-bantuan"
+                        disabled={uploading}
+                        onChange={handleAvatarUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label htmlFor="fullName" className={LABEL}>
+                        Nama lengkap
+                      </label>
+                      <input
+                        id="fullName"
+                        required
+                        autoComplete="name"
+                        value={form.fullName}
+                        onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                        className={INPUT}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="nim" className={LABEL}>
+                        NIM
+                      </label>
+                      <input
+                        id="nim"
+                        required
+                        autoComplete="off"
+                        value={form.nim}
+                        onChange={(e) => setForm({ ...form, nim: e.target.value })}
+                        className={`${INPUT} tabular-nums`}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="batchYear" className={LABEL}>
+                        Angkatan
+                      </label>
+                      <input
+                        id="batchYear"
+                        inputMode="numeric"
+                        value={form.batchYear}
+                        onChange={(e) => setForm({ ...form, batchYear: e.target.value })}
+                        placeholder="2025"
+                        className={`${INPUT} tabular-nums`}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="division" className={LABEL}>
+                        Divisi
+                      </label>
+                      <input
+                        id="division"
+                        value={form.division}
+                        onChange={(e) => setForm({ ...form, division: e.target.value })}
+                        placeholder="Minat Bakat / PSDM"
+                        className={INPUT}
+                      />
+                    </div>
+
+                    <fieldset className="min-w-0">
+                      <legend className={LABEL}>Status</legend>
+                      <div className="grid h-12 grid-cols-2 gap-1 rounded-lg border border-white/15 bg-[#0b0e14] p-1">
+                        {STATUS_OPTIONS.map((status) => (
+                          <label key={status} className="relative cursor-pointer">
+                            <input
+                              type="radio"
+                              name="status"
+                              value={status}
+                              checked={form.status === status}
+                              onChange={() => setForm({ ...form, status })}
+                              className="peer sr-only"
+                            />
+                            <span className="flex h-full items-center justify-center rounded-md text-sm font-medium text-slate-400 transition-colors hover:text-white peer-checked:bg-white/15 peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-cyan-300">
+                              {status}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
+
+                  {notice && (
+                    <div
+                      role={notice.tone === "error" ? "alert" : "status"}
+                      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-4 py-3 text-sm ${NOTICE_STYLES[notice.tone]}`}
+                    >
+                      <p className="min-w-0 break-words">{notice.text}</p>
+                      {notice.tone === "success" && (
+                        <Link
+                          href="/"
+                          className={`rounded font-medium text-white underline underline-offset-4 ${FOCUS_RING}`}
+                        >
+                          Kembali ke Beranda
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
 
-              <div className="relative space-y-4">
-                <div className="group">
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
-                    Nama Lengkap
-                  </label>
-                  <input
-                    required
-                    value={form.fullName}
-                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                    className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
-                  />
-                </div>
-
-                <div className="group">
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
-                    NIM
-                  </label>
-                  <input
-                    required
-                    value={form.nim}
-                    onChange={(e) => setForm({ ...form, nim: e.target.value })}
-                    className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                  <div className="group">
-                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
-                      Angkatan
-                    </label>
-                    <input
-                      value={form.batchYear}
-                      onChange={(e) => setForm({ ...form, batchYear: e.target.value })}
-                      placeholder="2025"
-                      className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-600 outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
-                    />
-                  </div>
-                  <div className="group">
-                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
-                      Divisi
-                    </label>
-                    <input
-                      value={form.division}
-                      onChange={(e) => setForm({ ...form, division: e.target.value })}
-                      placeholder="Minat Bakat / PSDM"
-                      className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-600 outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
-                    />
-                  </div>
-                  <div className="group">
-                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 transition group-focus-within:text-cyan-300">
-                      Status
-                    </label>
-                    <select
-                      value={form.status}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          status: e.target.value === "Alumni" ? "Alumni" : "Aktif",
-                        })
-                      }
-                      className="w-full rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:bg-slate-950 focus:ring-4 focus:ring-cyan-500/15"
-                    >
-                      <option value="Aktif">Aktif</option>
-                      <option value="Alumni">Alumni</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {message && (
-                <div className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3">
-                  <p className="text-sm text-emerald-200">{message}</p>
-                  <Link
-                    href="/"
-                    className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
+                <div className="flex border-t border-white/10 p-5 sm:justify-end sm:px-6">
+                  <button
+                    disabled={saving || uploading || !verifiedEmail}
+                    type="submit"
+                    className={`min-h-[48px] w-full rounded-lg bg-cyan-300 px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-400 sm:w-auto ${FOCUS_RING}`}
                   >
-                    Kembali ke Beranda
-                  </Link>
+                    {saving
+                      ? "Menyimpan..."
+                      : !verifiedEmail
+                        ? "Verifikasi OTP Dulu untuk Simpan"
+                        : "Simpan Biodata"}
+                  </button>
                 </div>
-              )}
-
-              <button
-                disabled={saving || uploading || !verifiedEmail}
-                type="submit"
-                className="relative w-full rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 py-3 text-sm font-semibold text-slate-950 shadow-xl shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
-              >
-                {saving
-                  ? "Menyimpan..."
-                  : !verifiedEmail
-                    ? "Verifikasi OTP Dulu untuk Simpan"
-                    : "Simpan Biodata"}
-              </button>
-            </form>
+              </form>
+            </div>
           </div>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
