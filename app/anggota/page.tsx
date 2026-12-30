@@ -1,344 +1,594 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useAuth, UserButton, useUser } from "@clerk/nextjs";
+import { UserButton, useUser } from "@clerk/nextjs";
 
 type DirectoryMember = {
   id: number;
   fullName: string;
-  nim: string;
+  nim?: string;
   angkatan: string;
   divisi: string | null;
   status: string;
 };
 
-type Counts = {
-  total: number;
-  aktif: number;
-  alumni: number;
+type Counts = { total: number; aktif: number; alumni: number };
+
+type Directory = {
+  members: DirectoryMember[];
+  angkatanList: string[];
+  counts: Counts;
 };
 
+type Notice = { tone: "success" | "info" | "error"; text: string };
+
+type Draft = {
+  id: number;
+  fullName: string;
+  nim: string;
+  angkatan: string;
+  divisi: string;
+  status: "Aktif" | "Alumni";
+};
+
+type SortKey = "fullName" | "nim" | "angkatan" | "divisi" | "status";
+
+// Hanya mengatur tombol yang terlihat. Izin sebenarnya wajib diperiksa di server.
 const ADMIN_EMAIL = "hmsuntag@gmail.com";
+
 const STATUS_TABS = ["Semua", "Aktif", "Alumni"] as const;
+const PAGE_SIZE = 50;
+
+const NAV_LINKS = [
+  { href: "/anggota", label: "Anggota" },
+  { href: "/berita", label: "Berita" },
+  { href: "/struktur", label: "Struktur" },
+];
+
+const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
+
+const PANEL =
+  "rounded-2xl border border-white/15 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_24px_60px_-24px_rgba(0,0,0,0.7)] backdrop-blur-xl";
+
+const LABEL = "mb-2 block text-sm font-medium text-slate-200";
+
+const INPUT =
+  "h-12 w-full rounded-lg border border-white/20 bg-black/30 px-3.5 text-base text-white placeholder:text-slate-400 outline-none transition-colors hover:border-white/35 focus:border-cyan-300 focus:ring-2 focus:ring-cyan-300/25 sm:text-sm";
+
+const SECONDARY_BUTTON = `inline-flex min-h-[44px] items-center justify-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`;
+
+const TEXT_BUTTON = `inline-flex min-h-[44px] items-center rounded text-sm font-medium text-cyan-200 underline decoration-cyan-200/40 underline-offset-4 hover:decoration-cyan-200 ${FOCUS_RING}`;
+
+const NOTICE_STYLES: Record<Notice["tone"], string> = {
+  success: "border-emerald-400/40 bg-[#0b2a26] text-emerald-100",
+  info: "border-cyan-400/40 bg-[#0b2733] text-cyan-100",
+  error: "border-rose-400/50 bg-[#33151f] text-rose-100",
+};
+
+function parseJson(text: string) {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchDirectory(
+  filters: { q?: string; status?: string; angkatan?: string },
+  signal?: AbortSignal,
+): Promise<Directory> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+  const res = await fetch(`/api/members/directory?${params.toString()}`, {
+    signal,
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Data anggota gagal dimuat (HTTP ${res.status}).`);
+  const data = parseJson(await res.text());
+  if (!data) throw new Error("Jawaban server tidak bisa dibaca.");
+  const members: DirectoryMember[] = Array.isArray(data.members) ? data.members : [];
+  return {
+    members,
+    angkatanList: Array.isArray(data.angkatanList) ? data.angkatanList.map(String) : [],
+    counts: data.counts ?? {
+      total: members.length,
+      aktif: members.filter((m) => m.status !== "Alumni").length,
+      alumni: members.filter((m) => m.status === "Alumni").length,
+    },
+  };
+}
+
+function validate(draft: Draft) {
+  if (draft.fullName.trim().length < 3) return "Isi nama lengkap, minimal 3 huruf.";
+  if (!/^[0-9A-Za-z.\-/]{5,25}$/.test(draft.nim.trim()))
+    return "Isi NIM 5-25 karakter tanpa spasi.";
+  const year = Number(draft.angkatan);
+  const maxYear = new Date().getFullYear() + 1;
+  if (!/^\d{4}$/.test(draft.angkatan.trim()) || year < 1960 || year > maxYear)
+    return `Isi angkatan 4 angka, antara 1960 dan ${maxYear}.`;
+  return null;
+}
+
+/** Titik koma dan BOM membuat Excel berbahasa Indonesia membuka kolom dan huruf dengan benar. */
+function downloadCsv(members: DirectoryMember[]) {
+  const cell = (value: unknown) => {
+    let text = String(value ?? "");
+    // Cegah isian anggota dijalankan sebagai rumus oleh Excel.
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const rows = [
+    ["Nama lengkap", "NIM", "Angkatan", "Divisi", "Status"],
+    ...members.map((m) => [m.fullName, m.nim, m.angkatan, m.divisi, m.status]),
+  ];
+  const csv = `\ufeff${rows.map((row) => row.map(cell).join(";")).join("\r\n")}`;
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "anggota-hms.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Status({ value }: { value: string }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-slate-100">
+      <span
+        aria-hidden="true"
+        className={`h-2.5 w-2.5 rounded-full ${
+          value === "Alumni" ? "border-2 border-amber-400" : "bg-cyan-300"
+        }`}
+      />
+      {value}
+    </span>
+  );
+}
+
+/** Jumlah anggota per angkatan. Batang yang diklik menjadi penyaring. */
+function CohortChart({
+  members,
+  selected,
+  onSelect,
+}: {
+  members: DirectoryMember[];
+  selected: string;
+  onSelect: (year: string) => void;
+}) {
+  const cohorts = useMemo(() => {
+    const map = new Map<string, { aktif: number; alumni: number }>();
+    for (const member of members) {
+      const year = String(member.angkatan || "").trim();
+      if (!year) continue;
+      const item = map.get(year) ?? { aktif: 0, alumni: 0 };
+      item[member.status === "Alumni" ? "alumni" : "aktif"]++;
+      map.set(year, item);
+    }
+    return [...map].sort(([a], [b]) => a.localeCompare(b, "id", { numeric: true }));
+  }, [members]);
+  if (cohorts.length < 2) return null;
+  const max = Math.max(...cohorts.map(([, c]) => c.aktif + c.alumni));
+
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h2 className="text-base font-semibold text-white">Anggota per angkatan</h2>
+        <p className="flex gap-4 text-sm text-slate-300">
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-cyan-300" />{" "}
+            Aktif
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-amber-400" />{" "}
+            Alumni
+          </span>
+        </p>
+      </div>
+      <div className="mt-4 flex gap-1 overflow-x-auto p-1">
+        {cohorts.map(([year, count]) => {
+          const total = count.aktif + count.alumni;
+          const on = selected === year;
+          return (
+            <button
+              key={year}
+              type="button"
+              aria-pressed={on}
+              aria-label={`Angkatan ${year}: ${count.aktif} aktif, ${count.alumni} alumni`}
+              onClick={() => onSelect(on ? "" : year)}
+              className={`flex min-w-[44px] max-w-[88px] flex-1 flex-col items-center rounded-lg px-1 py-2 text-sm tabular-nums transition-colors ${
+                on ? "bg-white/20" : "hover:bg-white/10"
+              } ${FOCUS_RING}`}
+            >
+              <span className="flex h-32 w-full max-w-[36px] flex-col justify-end">
+                <span className="mb-1 text-center font-medium text-white">{total}</span>
+                <span
+                  className={`flex min-h-[4px] flex-col gap-0.5 overflow-hidden rounded-t transition-opacity ${
+                    selected && !on ? "opacity-40" : ""
+                  }`}
+                  style={{ height: `${(total / max) * 100}px` }}
+                >
+                  {count.alumni > 0 && (
+                    <span className="bg-amber-400" style={{ flex: count.alumni }} />
+                  )}
+                  {count.aktif > 0 && (
+                    <span className="bg-cyan-300" style={{ flex: count.aktif }} />
+                  )}
+                </span>
+              </span>
+              <span className="mt-2 text-slate-200">{year}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Dialog bawaan browser: fokus terkunci di dalam dan Escape berfungsi. */
+function Modal({
+  labelledBy,
+  onClose,
+  className,
+  children,
+}: {
+  labelledBy: string;
+  onClose: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = previous;
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={labelledBy}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
+      }}
+      className={`m-auto w-[calc(100%-2rem)] rounded-2xl border border-white/20 bg-[#0f212c] p-0 text-slate-100 shadow-2xl backdrop:bg-black/75 ${className}`}
+    >
+      {children}
+    </dialog>
+  );
+}
+
+/** Latar yang sama dengan beranda dan dashboard. */
+function Backdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 -z-10"
+      style={{
+        background:
+          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
+      }}
+    >
+      <svg
+        className="h-full w-full text-white/[0.13]"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+        stroke="currentColor"
+      >
+        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
+          <circle key={radius} cx="1180" cy="60" r={radius} />
+        ))}
+      </svg>
+    </div>
+  );
+}
 
 export default function AnggotaPage() {
-  const { isSignedIn } = useAuth();
-  const { user } = useUser();
+  const { user, isSignedIn } = useUser();
+  const isAdmin = Boolean(
+    user?.emailAddresses.some(
+      (item) =>
+        item.emailAddress.trim().toLowerCase() === ADMIN_EMAIL &&
+        item.verification?.status === "verified",
+    ),
+  );
 
-  const userEmails = [
-    user?.primaryEmailAddress?.emailAddress,
-    ...(user?.emailAddresses?.map((e) => e.emailAddress) ?? []),
-  ]
-    .filter((v): v is string => Boolean(v))
-    .map((v) => v.trim().toLowerCase());
-  const isAdmin = isSignedIn && userEmails.includes(ADMIN_EMAIL);
+  const [directory, setDirectory] = useState<Directory | null>(null);
+  // Data tanpa penyaring, untuk angka ringkasan dan grafik.
+  const [overview, setOverview] = useState<Directory | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [membersList, setMembersList] = useState<DirectoryMember[]>([]);
-  const [angkatanList, setAngkatanList] = useState<string[]>([]);
-  const [counts, setCounts] = useState<Counts>({ total: 0, aktif: 0, alumni: 0 });
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [status, setStatus] = useState<(typeof STATUS_TABS)[number]>("Semua");
   const [angkatan, setAngkatan] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [tick, setTick] = useState(0);
 
-  const [editingMember, setEditingMember] = useState<DirectoryMember | null>(null);
-  const [editForm, setEditForm] = useState({
-    fullName: "",
-    nim: "",
-    angkatan: "2025",
-    divisi: "",
-    status: "Aktif" as "Aktif" | "Alumni",
-  });
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [editMessage, setEditMessage] = useState<string | null>(null);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Tunggu pengguna berhenti mengetik agar server tidak dipanggil di setiap huruf.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const filtering = Boolean(search || angkatan || status !== "Semua");
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
-    if (status !== "Semua") params.set("status", status);
-    if (angkatan) params.set("angkatan", angkatan);
-
     setLoading(true);
-    fetch(`/api/members/directory?${params.toString()}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(async (res) => {
-        const raw = await res.text();
-        if (!res.ok || !raw) return null;
-        try {
-          return JSON.parse(raw);
-        } catch {
-          return null;
-        }
-      })
+    setLoadError(null);
+    fetchDirectory(
+      { q: search, status: status === "Semua" ? "" : status, angkatan },
+      controller.signal,
+    )
       .then((data) => {
-        if (!data) return;
-        setMembersList(Array.isArray(data.members) ? data.members : []);
-        setAngkatanList(Array.isArray(data.angkatanList) ? data.angkatanList : []);
-        if (data.counts) setCounts(data.counts);
+        if (controller.signal.aborted) return;
+        setDirectory(data);
+        setLimit(PAGE_SIZE);
+        if (!search && !angkatan && status === "Semua") setOverview(data);
       })
       .catch((err) => {
-        if (err?.name !== "AbortError") console.error(err);
+        if (controller.signal.aborted) return;
+        setLoadError(err instanceof Error ? err.message : "Data anggota gagal dimuat.");
       })
-      .finally(() => setLoading(false));
-
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
-  }, [query, status, angkatan, refreshTick]);
+  }, [search, status, angkatan, tick]);
 
-  function openEditModal(member: DirectoryMember) {
-    setEditingMember(member);
-    setEditForm({
+  useEffect(() => {
+    if (!notice || notice.tone === "error") return;
+    const timer = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const sorted = useMemo(() => {
+    const list = [...(directory?.members ?? [])];
+    if (sort) {
+      list.sort(
+        (a, b) =>
+          String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), "id", {
+            numeric: true,
+          }) * (sort.desc ? -1 : 1),
+      );
+    }
+    return list;
+  }, [directory, sort]);
+  const visible = sorted.slice(0, limit);
+
+  // Grafik hanya ditampilkan bila server mengirim seluruh anggota, bukan sebagian.
+  const complete = overview && overview.members.length >= overview.counts.total;
+
+  // NIM tidak ditampilkan ke pengunjung. Server juga harus berhenti mengirimnya.
+  const columns: { key: SortKey; label: string }[] = [
+    { key: "fullName", label: "Nama lengkap" },
+    ...(isSignedIn ? [{ key: "nim" as const, label: "NIM" }] : []),
+    { key: "angkatan", label: "Angkatan" },
+    { key: "divisi", label: "Divisi" },
+    { key: "status", label: "Status" },
+  ];
+
+  function resetFilters() {
+    setQuery("");
+    setSearch("");
+    setStatus("Semua");
+    setAngkatan("");
+  }
+
+  function openEditor(member: DirectoryMember) {
+    setFormError(null);
+    setNotice(null);
+    setDraft({
+      id: member.id,
       fullName: member.fullName,
-      nim: member.nim,
-      angkatan: String(member.angkatan || "2025"),
-      divisi: member.divisi || "",
+      nim: member.nim ?? "",
+      angkatan: String(member.angkatan ?? ""),
+      divisi: member.divisi ?? "",
       status: member.status === "Alumni" ? "Alumni" : "Aktif",
     });
-    setEditMessage(null);
   }
 
-  async function handleSaveEdit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingMember || !isAdmin) return;
+  const patchDraft = (patch: Partial<Draft>) =>
+    setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
 
-    setSavingEdit(true);
-    setEditMessage(null);
+  const saveMember = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!draft || !isAdmin || saving) return;
+      const problem = validate(draft);
+      setFormError(problem);
+      if (problem) return;
 
-    try {
-      const res = await fetch(`/api/members/${editingMember.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName: editForm.fullName.trim(),
-          nim: editForm.nim.trim(),
-          batchYear: editForm.angkatan.trim(),
-          angkatan: editForm.angkatan.trim(),
-          division: editForm.divisi.trim() || null,
-          divisi: editForm.divisi.trim() || null,
-          status: editForm.status,
-        }),
-      });
-
-      const raw = await res.text();
-      let data: { error?: string; message?: string } = {};
-      if (raw) {
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          data = { error: raw };
+      setSaving(true);
+      try {
+        const year = draft.angkatan.trim();
+        const division = draft.divisi.trim() || null;
+        const res = await fetch(`/api/members/${draft.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: draft.fullName.trim(),
+            nim: draft.nim.trim(),
+            batchYear: year,
+            angkatan: year,
+            division,
+            divisi: division,
+            status: draft.status,
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(
+            parseJson(await res.text())?.error ??
+              `Perubahan belum tersimpan (HTTP ${res.status}). Coba lagi.`,
+          );
         }
+        setDraft(null);
+        setNotice({ tone: "success", text: "Data anggota tersimpan." });
+        setTick((n) => n + 1);
+        if (filtering) fetchDirectory({}).then(setOverview, () => {});
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Kesalahan jaringan.");
+      } finally {
+        setSaving(false);
       }
-
-      if (!res.ok) {
-        setEditMessage(data.error ?? `Gagal memperbarui anggota (HTTP ${res.status}).`);
-        return;
-      }
-
-      setEditingMember(null);
-      setRefreshTick((t) => t + 1);
-    } catch (err) {
-      setEditMessage(err instanceof Error ? err.message : "Kesalahan jaringan.");
-    } finally {
-      setSavingEdit(false);
-    }
-  }
+    },
+    [draft, isAdmin, saving, filtering],
+  );
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#060913] px-4 py-8 text-slate-100 sm:px-6">
-      <style>{`
-        @keyframes hmsFadeUp {
-          from {
-            opacity: 0;
-            transform: translateY(18px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        @keyframes hmsFloatSlow {
-          0%, 100% {
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-          50% {
-            transform: translate3d(0, -18px, 0) scale(1.04);
-          }
-        }
-        @keyframes hmsPulseRing {
-          0%, 100% {
-            opacity: 0.55;
-            transform: scale(1);
-          }
-          50% {
-            opacity: 1;
-            transform: scale(1.35);
-          }
-        }
-        .hms-fade-up {
-          animation: hmsFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-        .hms-float {
-          animation: hmsFloatSlow 11s ease-in-out infinite;
-        }
-        .hms-pulse-dot {
-          animation: hmsPulseRing 2.6s ease-in-out infinite;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .hms-fade-up,
-          .hms-float,
-          .hms-pulse-dot {
-            animation: none !important;
-          }
-        }
-      `}</style>
+    <div className="relative isolate min-h-screen bg-[#081018] text-slate-100">
+      <Backdrop />
 
-      {/* Multi-layered editorial ambient mesh */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="hms-float absolute -top-44 left-1/2 h-[26rem] w-[52rem] -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-500/18 via-indigo-500/18 to-fuchsia-500/12 blur-3xl" />
-        <div
-          className="hms-float absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-emerald-500/12 blur-3xl"
-          style={{ animationDelay: "-4s" }}
-        />
-        <div
-          className="absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.65) 1px, transparent 0)",
-            backgroundSize: "24px 24px",
-          }}
-        />
+      <div className="pointer-events-none fixed inset-x-4 top-4 z-50 flex justify-end sm:left-auto sm:right-6 sm:top-20 sm:w-96">
+        {notice && (
+          <div
+            role={notice.tone === "error" ? "alert" : "status"}
+            className={`pointer-events-auto flex w-full items-center gap-3 rounded-xl border py-2 pl-4 pr-2 text-sm shadow-2xl shadow-black/60 ${NOTICE_STYLES[notice.tone]}`}
+          >
+            <p className="min-w-0 flex-1 break-words">{notice.text}</p>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className={`min-h-[44px] rounded-lg px-3 font-medium hover:bg-white/10 ${FOCUS_RING}`}
+            >
+              Tutup
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="relative mx-auto max-w-5xl space-y-6">
-        <header className="hms-fade-up relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-2xl shadow-black/40 backdrop-blur-xl">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-200">
-                <span className="hms-pulse-dot h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                HMS UNTAG Samarinda
-              </div>
-              <h1 className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-xl font-bold tracking-tight text-transparent sm:text-2xl">
-                Direktori Anggota & Alumni HMS
-              </h1>
-              <p className="text-xs text-slate-400 sm:text-sm">
-                Pencarian data anggota aktif dan alumni Teknik Sipil UNTAG Samarinda
-              </p>
-            </div>
-
-            <nav className="flex flex-wrap items-center gap-1 rounded-2xl border border-white/10 bg-slate-950/65 p-1 text-xs sm:text-sm">
-              <Link
-                href="/"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Beranda
-              </Link>
-              <Link
-                href="/berita"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Berita
-              </Link>
-              <Link
-                href="/struktur"
-                className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                Struktur
-              </Link>
-              {isSignedIn ? (
-                <>
-                  <Link
-                    href="/dashboard"
-                    className="rounded-xl px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-                  >
-                    Dashboard
-                  </Link>
-                  <div className="ml-0.5 flex items-center rounded-full border border-cyan-400/30 bg-slate-900 p-0.5">
-                    <UserButton />
-                  </div>
-                </>
-              ) : (
+      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+          <Link
+            href="/"
+            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
+          >
+            HMS UNTAG Samarinda
+          </Link>
+          <nav
+            aria-label="Navigasi utama"
+            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
+          >
+            {NAV_LINKS.map((item) => {
+              const current = item.href === "/anggota";
+              return (
                 <Link
-                  href="/dashboard"
-                  className="rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-3.5 py-1.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.98]"
+                  key={item.href}
+                  href={item.href}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm transition-colors hover:bg-white/10 hover:text-white ${
+                    current ? "font-semibold text-white" : "text-slate-200"
+                  } ${FOCUS_RING}`}
                 >
-                  Portal Anggota
+                  {item.label}
                 </Link>
-              )}
-            </nav>
+              );
+            })}
+          </nav>
+          <div className="ml-auto flex items-center gap-3">
+            <Link href="/dashboard" className={SECONDARY_BUTTON}>
+              {isSignedIn ? "Dashboard" : "Portal Anggota"}
+            </Link>
+            {isSignedIn && <UserButton />}
           </div>
-        </header>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 sm:pb-28 sm:pt-14">
+        <h1 className="text-balance text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
+          Anggota dan alumni
+        </h1>
+        <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-200">
+          Direktori anggota aktif dan alumni Teknik Sipil UNTAG Samarinda.
+        </p>
+
+        {overview && (
+          <section
+            aria-label="Ringkasan"
+            className={`mt-10 grid gap-x-12 gap-y-8 p-5 sm:p-6 ${PANEL} ${
+              complete ? "lg:grid-cols-[auto_minmax(0,1fr)]" : ""
+            }`}
+          >
+            <dl className={`flex gap-x-10 gap-y-5 ${complete ? "lg:flex-col" : ""}`}>
+              {[
+                { label: "Terdata", value: overview.counts.total },
+                { label: "Aktif", value: overview.counts.aktif },
+                { label: "Alumni", value: overview.counts.alumni },
+              ].map((item) => (
+                <div key={item.label}>
+                  <dt className="text-sm text-slate-300">{item.label}</dt>
+                  <dd className="text-3xl font-semibold tabular-nums tracking-tight text-white">
+                    {item.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {complete && (
+              <CohortChart
+                members={overview.members}
+                selected={angkatan}
+                onSelect={setAngkatan}
+              />
+            )}
+          </section>
+        )}
 
         <section
-          className="hms-fade-up grid grid-cols-1 gap-3.5 sm:grid-cols-3"
-          style={{ animationDelay: "90ms" }}
-        >
-          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-xl shadow-black/25 backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-cyan-400/30">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-              Total Terdata
-            </p>
-            <p className="mt-1.5 text-3xl font-bold tracking-tight text-white">
-              {counts.total}
-            </p>
-          </div>
-          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-xl shadow-black/25 backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-emerald-400/35">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-              Anggota Aktif
-            </p>
-            <p className="mt-1.5 text-3xl font-bold tracking-tight text-emerald-300">
-              {counts.aktif}
-            </p>
-          </div>
-          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-xl shadow-black/25 backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-sky-400/35">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-              Alumni
-            </p>
-            <p className="mt-1.5 text-3xl font-bold tracking-tight text-sky-300">
-              {counts.alumni}
-            </p>
-          </div>
-        </section>
-
-        <section
-          className="hms-fade-up flex flex-col gap-3 rounded-3xl border border-white/10 bg-slate-900/60 p-4 shadow-xl shadow-black/25 backdrop-blur-xl md:flex-row md:items-center"
-          style={{ animationDelay: "160ms" }}
+          aria-label="Penyaring"
+          className="mt-8 grid gap-4 lg:grid-cols-[minmax(0,1fr)_200px_auto]"
         >
           <input
+            type="search"
+            aria-label="Cari anggota"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nama, NIM, angkatan, atau divisi..."
-            className="flex-1 rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
+            placeholder="Cari nama, angkatan, atau divisi"
+            className={INPUT}
           />
           <select
+            aria-label="Saring menurut angkatan"
             value={angkatan}
             onChange={(e) => setAngkatan(e.target.value)}
-            className="rounded-2xl border border-white/10 bg-slate-950/75 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
+            className={`${INPUT} [&>option]:bg-[#0f212c]`}
           >
-            <option value="">Semua Angkatan</option>
-            {angkatanList.map((yr) => (
-              <option key={yr} value={yr}>
-                Angkatan {yr}
+            <option value="">Semua angkatan</option>
+            {[
+              ...new Set([
+                ...((overview ?? directory)?.angkatanList ?? []),
+                ...(angkatan ? [angkatan] : []),
+              ]),
+            ].map((year) => (
+              <option key={year} value={year}>
+                Angkatan {year}
               </option>
             ))}
           </select>
-          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-slate-950/65 p-1">
+          <div role="group" aria-label="Saring menurut status" className="flex gap-2">
             {STATUS_TABS.map((tab) => (
               <button
                 key={tab}
                 type="button"
+                aria-pressed={status === tab}
                 onClick={() => setStatus(tab)}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                className={`min-h-[48px] rounded-lg border px-4 text-sm font-medium transition-colors ${
                   status === tab
-                    ? "bg-gradient-to-r from-cyan-500 to-indigo-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                    : "text-slate-300 hover:bg-white/10 hover:text-white"
-                }`}
+                    ? "border-white bg-white text-slate-950"
+                    : "border-white/20 text-slate-200 hover:bg-white/10 hover:text-white"
+                } ${FOCUS_RING}`}
               >
                 {tab}
               </button>
@@ -346,199 +596,321 @@ export default function AnggotaPage() {
           </div>
         </section>
 
-        {loading ? (
-          <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-6 backdrop-blur-xl">
-            <div className="flex items-center gap-3">
-              <span className="h-2.5 w-2.5 animate-ping rounded-full bg-cyan-400" />
-              <p className="text-sm text-slate-300">Memuat data anggota & alumni...</p>
-            </div>
+        {loadError ? (
+          <div role="alert" className={`mt-8 max-w-xl p-6 ${PANEL}`}>
+            <h2 className="text-lg font-semibold text-white">
+              Data anggota belum bisa ditampilkan
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => setTick((n) => n + 1)}
+              className={`mt-5 ${SECONDARY_BUTTON}`}
+            >
+              Muat ulang
+            </button>
           </div>
-        ) : membersList.length === 0 ? (
-          <div className="rounded-3xl border border-white/10 bg-slate-900/55 p-6 text-sm text-slate-400 backdrop-blur-xl">
-            Tidak ada data anggota atau alumni yang cocok dengan filter.
+        ) : !directory ? (
+          <div role="status" className="mt-8">
+            <span className="sr-only">Memuat data anggota...</span>
+            <div className="h-96 rounded-2xl bg-white/5 motion-safe:animate-pulse" />
           </div>
         ) : (
-          <div
-            className="hms-fade-up overflow-x-auto rounded-3xl border border-white/10 bg-slate-900/65 shadow-2xl shadow-black/35 backdrop-blur-xl"
-            style={{ animationDelay: "220ms" }}
-          >
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-white/10 bg-slate-950/55 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                <tr>
-                  <th className="px-5 py-3.5">Nama Lengkap</th>
-                  <th className="px-5 py-3.5">NIM</th>
-                  <th className="px-5 py-3.5">Angkatan</th>
-                  <th className="px-5 py-3.5">Divisi</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  {isAdmin && <th className="px-5 py-3.5 text-right">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10">
-                {membersList.map((m) => (
-                  <tr
-                    key={m.id}
-                    className="transition duration-200 hover:bg-cyan-500/[0.06]"
-                  >
-                    <td className="px-5 py-3.5 font-medium text-white">{m.fullName}</td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-cyan-200/90">
-                      {m.nim}
-                    </td>
-                    <td className="px-5 py-3.5 text-slate-300">{m.angkatan}</td>
-                    <td className="px-5 py-3.5 text-slate-300">
-                      {m.divisi || "Anggota Biasa"}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          m.status === "Alumni"
-                            ? "border border-sky-400/30 bg-sky-500/15 text-sky-200"
-                            : "border border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            m.status === "Alumni" ? "bg-sky-400" : "bg-emerald-400"
-                          }`}
-                        />
-                        {m.status}
-                      </span>
-                    </td>
-                    {isAdmin && (
-                      <td className="px-5 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(m)}
-                          className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 active:scale-[0.98]"
-                        >
-                          Edit Anggota
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {isAdmin && editingMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-white/15 bg-slate-900/95 p-6 shadow-2xl">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent"
-            />
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                  Admin Panel · {ADMIN_EMAIL}
-                </p>
-                <h2 className="text-lg font-bold text-white">Edit Data Anggota</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingMember(null)}
-                className="rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/15 hover:text-white"
-              >
-                Tutup
-              </button>
+          <>
+            <div className="mt-6 flex min-h-[44px] flex-wrap items-center gap-x-6">
+              <p role="status" className="text-sm text-slate-300">
+                {loading ? "Memuat..." : `${sorted.length} orang ditemukan`}
+              </p>
+              {filtering && (
+                <button type="button" onClick={resetFilters} className={TEXT_BUTTON}>
+                  Hapus penyaring
+                </button>
+              )}
+              {isAdmin && sorted.length > 0 && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => downloadCsv(sorted)}
+                  className={`ml-auto ${TEXT_BUTTON}`}
+                >
+                  Unduh CSV
+                </button>
+              )}
             </div>
 
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                  Nama Lengkap
-                </label>
-                <input
-                  required
-                  value={editForm.fullName}
-                  onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
-                  className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                />
-              </div>
+            {sorted.length === 0 ? (
+              <p className={`mt-2 p-6 text-base text-slate-200 ${PANEL}`}>
+                {filtering
+                  ? "Tidak ada anggota yang cocok."
+                  : "Belum ada anggota yang terdata."}
+              </p>
+            ) : (
+              <div className={`mt-2 transition-opacity ${loading ? "opacity-60" : ""}`}>
+                {/* Ponsel: daftar. Layar lebar: tabel. */}
+                <ul className="border-t border-white/20 md:hidden">
+                  {visible.map((member) => (
+                    <li
+                      key={member.id}
+                      className="flex items-center justify-between gap-4 border-b border-white/20 py-4"
+                    >
+                      <div className="min-w-0">
+                        <p className="break-words text-base font-semibold text-white">
+                          {member.fullName}
+                        </p>
+                        <p className="mt-1 text-sm text-slate-300">
+                          Angkatan {member.angkatan || "-"},{" "}
+                          {member.divisi || "Anggota biasa"}
+                        </p>
+                        {isSignedIn && member.nim && (
+                          <p className="mt-0.5 text-sm tabular-nums text-slate-300">
+                            NIM {member.nim}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end text-sm">
+                        <Status value={member.status} />
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            aria-label={`Ubah data ${member.fullName}`}
+                            onClick={() => openEditor(member)}
+                            className={TEXT_BUTTON}
+                          >
+                            Ubah
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
 
+                <div className={`hidden overflow-x-auto md:block ${PANEL}`}>
+                  <table className="w-full text-left text-base">
+                    <thead className="border-b border-white/20 text-sm">
+                      <tr>
+                        {columns.map((column) => {
+                          const on = sort?.key === column.key;
+                          return (
+                            <th
+                              key={column.key}
+                              scope="col"
+                              aria-sort={
+                                on ? (sort.desc ? "descending" : "ascending") : undefined
+                              }
+                              className="px-3 py-1 font-medium first:pl-5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSort({
+                                    key: column.key,
+                                    desc: on ? !sort.desc : false,
+                                  })
+                                }
+                                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded hover:text-white ${
+                                  on ? "text-white" : "text-slate-300"
+                                } ${FOCUS_RING}`}
+                              >
+                                {column.label}
+                                <svg
+                                  aria-hidden="true"
+                                  width="10"
+                                  height="6"
+                                  viewBox="0 0 10 6"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.75"
+                                  className={`${on ? "" : "opacity-0"} ${on && !sort.desc ? "rotate-180" : ""}`}
+                                >
+                                  <path d="M1 1l4 4 4-4" />
+                                </svg>
+                              </button>
+                            </th>
+                          );
+                        })}
+                        {isAdmin && (
+                          <th scope="col" className="px-5">
+                            <span className="sr-only">Tindakan</span>
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {visible.map((member) => (
+                        <tr
+                          key={member.id}
+                          className="transition-colors hover:bg-white/[0.06]"
+                        >
+                          <th
+                            scope="row"
+                            className="py-3.5 pl-5 pr-3 font-semibold text-white"
+                          >
+                            {member.fullName}
+                          </th>
+                          {isSignedIn && (
+                            <td className="px-3 py-3.5 tabular-nums text-slate-200">
+                              {member.nim || "-"}
+                            </td>
+                          )}
+                          <td className="px-3 py-3.5 tabular-nums text-slate-200">
+                            {member.angkatan || "-"}
+                          </td>
+                          <td className="px-3 py-3.5 text-slate-200">
+                            {member.divisi || "Anggota biasa"}
+                          </td>
+                          <td className="px-3 py-3.5">
+                            <Status value={member.status} />
+                          </td>
+                          {isAdmin && (
+                            <td className="px-5 text-right">
+                              <button
+                                type="button"
+                                aria-label={`Ubah data ${member.fullName}`}
+                                onClick={() => openEditor(member)}
+                                className={TEXT_BUTTON}
+                              >
+                                Ubah
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {sorted.length > limit && (
+                  <button
+                    type="button"
+                    onClick={() => setLimit((n) => n + PAGE_SIZE)}
+                    className={`mt-6 ${SECONDARY_BUTTON}`}
+                  >
+                    Tampilkan {Math.min(PAGE_SIZE, sorted.length - limit)} orang lagi
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      <footer className="border-t border-white/15 bg-black/20">
+        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-300 sm:px-6">
+          <p className="font-semibold text-white">Himpunan Mahasiswa Sipil</p>
+          <p className="mt-1">Universitas 17 Agustus 1945 Samarinda</p>
+        </div>
+      </footer>
+
+      {isAdmin && draft && (
+        <Modal
+          labelledBy="ubah-judul"
+          onClose={() => {
+            if (!saving) setDraft(null);
+          }}
+          className="max-w-lg"
+        >
+          <form onSubmit={saveMember} noValidate className="space-y-5 p-5 sm:p-6">
+            <h2 id="ubah-judul" className="text-xl font-semibold text-white">
+              Ubah data anggota
+            </h2>
+            <div>
+              <label htmlFor="draft-name" className={LABEL}>
+                Nama lengkap
+              </label>
+              <input
+                id="draft-name"
+                autoComplete="off"
+                value={draft.fullName}
+                onChange={(e) => patchDraft({ fullName: e.target.value })}
+                className={INPUT}
+              />
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
+                <label htmlFor="draft-nim" className={LABEL}>
                   NIM
                 </label>
                 <input
-                  required
-                  value={editForm.nim}
-                  onChange={(e) => setEditForm({ ...editForm, nim: e.target.value })}
-                  className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
+                  id="draft-nim"
+                  autoComplete="off"
+                  value={draft.nim}
+                  onChange={(e) => patchDraft({ nim: e.target.value })}
+                  className={`${INPUT} tabular-nums`}
                 />
               </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                    Angkatan
-                  </label>
-                  <input
-                    required
-                    value={editForm.angkatan}
-                    onChange={(e) => setEditForm({ ...editForm, angkatan: e.target.value })}
-                    className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                    Divisi
-                  </label>
-                  <input
-                    value={editForm.divisi}
-                    onChange={(e) => setEditForm({ ...editForm, divisi: e.target.value })}
-                    placeholder="Anggota Biasa"
-                    className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-400">
-                    Status
-                  </label>
-                  <select
-                    value={editForm.status}
-                    onChange={(e) =>
-                      setEditForm({
-                        ...editForm,
-                        status: e.target.value === "Alumni" ? "Alumni" : "Aktif",
-                      })
-                    }
-                    className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-cyan-400/70 focus:ring-4 focus:ring-cyan-500/15"
-                  >
-                    <option value="Aktif">Aktif</option>
-                    <option value="Alumni">Alumni</option>
-                  </select>
-                </div>
+              <div>
+                <label htmlFor="draft-year" className={LABEL}>
+                  Angkatan
+                </label>
+                <input
+                  id="draft-year"
+                  inputMode="numeric"
+                  maxLength={4}
+                  autoComplete="off"
+                  value={draft.angkatan}
+                  onChange={(e) => patchDraft({ angkatan: e.target.value })}
+                  className={`${INPUT} tabular-nums`}
+                />
               </div>
-
-              {editMessage && (
-                <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
-                  {editMessage}
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingMember(null)}
-                  className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingEdit}
-                  className="rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-5 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:opacity-50"
-                >
-                  {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
-                </button>
+              <div>
+                <label htmlFor="draft-division" className={LABEL}>
+                  Divisi (opsional)
+                </label>
+                <input
+                  id="draft-division"
+                  autoComplete="off"
+                  value={draft.divisi}
+                  onChange={(e) => patchDraft({ divisi: e.target.value })}
+                  className={INPUT}
+                />
               </div>
-            </form>
-          </div>
-        </div>
+              <div>
+                <label htmlFor="draft-status" className={LABEL}>
+                  Status
+                </label>
+                <select
+                  id="draft-status"
+                  value={draft.status}
+                  onChange={(e) =>
+                    patchDraft({
+                      status: e.target.value === "Alumni" ? "Alumni" : "Aktif",
+                    })
+                  }
+                  className={`${INPUT} [&>option]:bg-[#0f212c]`}
+                >
+                  <option>Aktif</option>
+                  <option>Alumni</option>
+                </select>
+              </div>
+            </div>
+            {formError && (
+              <p
+                role="alert"
+                className={`rounded-lg border px-4 py-3 text-sm ${NOTICE_STYLES.error}`}
+              >
+                {formError}
+              </p>
+            )}
+            <div className="flex justify-end gap-3 border-t border-white/15 pt-5">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setDraft(null)}
+                className={SECONDARY_BUTTON}
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className={`min-h-[44px] rounded-lg bg-white px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+              >
+                {saving ? "Menyimpan..." : "Simpan"}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
-    </main>
+    </div>
   );
 }
