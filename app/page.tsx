@@ -2,241 +2,292 @@ import Link from "next/link";
 import { desc } from "drizzle-orm";
 import { db } from "@/db";
 import { posts } from "@/db/schema";
+import { TrussBridge } from "@/components/TrussBridge";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
-  let latestPosts: {
-    id: number;
-    title: string;
-    category: string;
-    excerpt: string;
-    authorName: string;
-  }[] = [];
+const NAV_LINKS = [
+  { href: "/anggota", label: "Anggota" },
+  { href: "/berita", label: "Berita" },
+  { href: "/struktur", label: "Struktur" },
+];
 
+const EXPLORE = [
+  {
+    href: "/struktur",
+    title: "Struktur organisasi",
+    text: "Pembagian bidang dan susunan kepengurusan.",
+  },
+  {
+    href: "/anggota",
+    title: "Daftar anggota",
+    text: "Anggota aktif dan alumni himpunan.",
+  },
+  {
+    href: "/dashboard",
+    title: "Portal anggota",
+    text: "Lengkapi biodata dan unduh kartu anggota.",
+  },
+];
+
+const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
+
+const PANEL =
+  "rounded-2xl border border-white/15 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_24px_60px_-24px_rgba(0,0,0,0.7)] backdrop-blur-xl";
+
+const PRIMARY_BUTTON = `inline-flex min-h-[48px] items-center justify-center rounded-lg bg-white px-6 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-50 ${FOCUS_RING}`;
+
+const SECONDARY_BUTTON = `inline-flex min-h-[48px] items-center justify-center rounded-lg border border-white/25 bg-white/5 px-6 text-sm font-medium text-white transition-colors hover:bg-white/15 ${FOCUS_RING}`;
+
+const dateFormat = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "Asia/Makassar",
+});
+
+function formatDate(value: unknown) {
+  if (value == null) return null;
+  const date = new Date(value as string | number | Date);
+  return Number.isNaN(date.getTime()) ? null : dateFormat.format(date);
+}
+
+async function getLatestPosts() {
   try {
-    latestPosts = await db
+    return await db
       .select({
         id: posts.id,
         title: posts.title,
         category: posts.category,
         excerpt: posts.excerpt,
         authorName: posts.authorName,
+        createdAt: posts.createdAt,
       })
       .from(posts)
       .orderBy(desc(posts.createdAt))
       .limit(3);
-  } catch {
-    latestPosts = [];
+  } catch (error) {
+    console.error("Gagal memuat berita beranda:", error);
+    return null;
   }
+}
+
+/** Latar yang sama dengan dashboard: garis kontur topografi di atas gradasi. */
+function Backdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 -z-10"
+      style={{
+        background:
+          "radial-gradient(60rem 44rem at 12% 38%, #14657a 0%, transparent 65%), radial-gradient(52rem 40rem at 92% 88%, #24507f 0%, transparent 65%), radial-gradient(40rem 26rem at 78% 0%, #6b5a3f 0%, transparent 60%), #081018",
+      }}
+    >
+      <svg
+        className="h-full w-full text-white/[0.13]"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+        stroke="currentColor"
+      >
+        {[180, 300, 420, 540, 660, 780, 900, 1020, 1140].map((radius) => (
+          <circle key={radius} cx="1180" cy="60" r={radius} />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+export default async function HomePage() {
+  const latestPosts = await getLatestPosts();
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#060913] text-slate-100">
-      <style>{`
-        @keyframes hmsFadeUp {
-          from {
-            opacity: 0;
-            transform: translateY(18px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        @keyframes hmsFloatSlow {
-          0%, 100% {
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-          50% {
-            transform: translate3d(0, -18px, 0) scale(1.04);
-          }
-        }
-        @keyframes hmsPulseRing {
-          0%, 100% {
-            opacity: 0.55;
-            transform: scale(1);
-          }
-          50% {
-            opacity: 1;
-            transform: scale(1.35);
-          }
-        }
-        .hms-fade-up {
-          animation: hmsFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-        .hms-float {
-          animation: hmsFloatSlow 11s ease-in-out infinite;
-        }
-        .hms-pulse-dot {
-          animation: hmsPulseRing 2.6s ease-in-out infinite;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .hms-fade-up,
-          .hms-float,
-          .hms-pulse-dot {
-            animation: none !important;
-          }
-        }
-      `}</style>
+    <div className="relative isolate min-h-screen bg-[#081018] text-slate-100">
+      <Backdrop />
+      <a
+        href="#konten"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-slate-950"
+      >
+        Langsung ke konten
+      </a>
 
-      {/* Multi-layered editorial ambient mesh */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="hms-float absolute -top-44 left-1/2 h-[26rem] w-[52rem] -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-500/18 via-indigo-500/18 to-fuchsia-500/12 blur-3xl" />
-        <div
-          className="hms-float absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-emerald-500/12 blur-3xl"
-          style={{ animationDelay: "-4s" }}
-        />
-        <div
-          className="absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.65) 1px, transparent 0)",
-            backgroundSize: "24px 24px",
-          }}
-        />
-      </div>
-
-      {/* Sticky glass header */}
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#060913]/75 backdrop-blur-xl">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent"
-        />
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="space-y-0.5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-300/90">
-              Portal Resmi
-            </p>
-            <Link
-              href="/"
-              className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-lg font-bold tracking-tight text-transparent transition hover:opacity-90"
-            >
-              Himpunan Mahasiswa Sipil
-            </Link>
-          </div>
-          <nav className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/10 bg-slate-900/65 p-1 text-sm">
-            <Link
-              href="/berita"
-              className="rounded-xl px-3.5 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-            >
-              Berita
-            </Link>
-            <Link
-              href="/struktur"
-              className="rounded-xl px-3.5 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
-            >
-              Struktur
-            </Link>
-            <Link
-              href="/dashboard"
-              className="rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-3.5 py-1.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.98]"
-            >
-              Portal Anggota
-            </Link>
+      <header className="z-20 border-b border-white/15 bg-black/20 backdrop-blur-xl md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 px-4 sm:px-6">
+          <Link
+            href="/"
+            className={`flex h-16 items-center rounded text-base font-semibold text-white ${FOCUS_RING}`}
+          >
+            HMS UNTAG Samarinda
+          </Link>
+          <nav
+            aria-label="Navigasi utama"
+            className="order-last -mx-3 flex w-full pb-2 md:order-none md:mx-0 md:w-auto md:pb-0"
+          >
+            {NAV_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex min-h-[44px] items-center rounded-lg px-3 text-sm text-slate-200 transition-colors hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
+              >
+                {item.label}
+              </Link>
+            ))}
           </nav>
+          <Link
+            href="/dashboard"
+            className={`ml-auto inline-flex min-h-[44px] items-center rounded-lg border border-white/25 bg-white/5 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 ${FOCUS_RING}`}
+          >
+            Portal Anggota
+          </Link>
         </div>
       </header>
 
-      {/* Hero section */}
-      <section className="relative mx-auto max-w-5xl px-6 py-14 sm:py-16">
-        <div className="hms-fade-up relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/55 p-7 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-10">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-indigo-500/15 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent"
-          />
-
-          <div className="relative max-w-2xl space-y-5">
-            <span className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3.5 py-1 text-xs font-medium text-cyan-200">
-              <span className="hms-pulse-dot h-1.5 w-1.5 rounded-full bg-cyan-400" />
-              Universitas 17 Agustus 1945 Samarinda
-            </span>
-            <h1 className="bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-3xl font-bold leading-tight tracking-tight text-transparent sm:text-4xl">
-              Ruang informasi, publikasi kegiatan, dan struktur organisasi HMS.
+      <main id="konten" className="mx-auto max-w-6xl px-4 sm:px-6">
+        <section className="pb-16 pt-12 sm:pb-24 sm:pt-16">
+          <div className="grid items-end gap-x-12 gap-y-6 lg:grid-cols-[1.5fr_1fr]">
+            <h1 className="text-balance text-4xl font-semibold leading-[1.08] tracking-tight text-white sm:text-6xl">
+              Himpunan Mahasiswa Sipil UNTAG Samarinda
             </h1>
-            <p className="text-base leading-relaxed text-slate-300">
-              Akses terbuka untuk mahasiswa, dosen, dan mitra guna memantau agenda
-              kajian, pengumuman resmi, serta pembagian bidang kepengurusan.
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Link
-                href="/berita"
-                className="rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 active:scale-[0.98]"
-              >
-                Baca Berita Terbaru
-              </Link>
-              <Link
-                href="/struktur"
-                className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-cyan-400/40 hover:bg-white/10 hover:text-white"
-              >
-                Lihat Struktur Organisasi
-              </Link>
+            <div>
+              <p className="text-base leading-relaxed text-slate-200">
+                Ruang informasi, publikasi kegiatan, dan struktur organisasi HMS. Terbuka
+                untuk mahasiswa, dosen, dan mitra.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Link href="/berita" className={PRIMARY_BUTTON}>
+                  Baca Berita
+                </Link>
+                <Link href="/struktur" className={SECONDARY_BUTTON}>
+                  Lihat Struktur
+                </Link>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+          <div className="mt-10 sm:mt-12">
+            <TrussBridge />
+          </div>
+        </section>
 
-      {/* Latest posts */}
-      <section className="relative mx-auto max-w-5xl space-y-5 px-6 pb-20">
-        <div
-          className="hms-fade-up flex items-center justify-between"
-          style={{ animationDelay: "120ms" }}
-        >
-          <h2 className="text-xl font-semibold tracking-tight text-white">
-            Berita & Pengumuman
+        <section aria-labelledby="berita-judul" className="pb-16 sm:pb-24">
+          <div className="flex items-center justify-between gap-4">
+            <h2
+              id="berita-judul"
+              className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+            >
+              Berita dan pengumuman
+            </h2>
+            <Link
+              href="/berita"
+              className={`inline-flex min-h-[44px] shrink-0 items-center rounded text-sm font-medium text-white underline decoration-white/40 underline-offset-4 hover:decoration-white ${FOCUS_RING}`}
+            >
+              Lihat semua
+            </Link>
+          </div>
+
+          {!latestPosts || latestPosts.length === 0 ? (
+            <p className={`mt-6 p-6 text-base text-slate-200 ${PANEL}`}>
+              {latestPosts
+                ? "Belum ada berita yang dipublikasikan."
+                : "Berita sedang tidak bisa dimuat. Coba buka lagi beberapa saat lagi."}
+            </p>
+          ) : (
+            <div
+              className={`mt-6 grid gap-6 ${latestPosts.length > 1 ? "lg:grid-cols-[1.4fr_1fr]" : ""}`}
+            >
+              {latestPosts.map((post, index) => {
+                const lead = index === 0;
+                const date = formatDate(post.createdAt);
+                return (
+                  <article
+                    key={post.id}
+                    className={`relative flex min-w-0 flex-col p-6 transition-colors hover:border-white/40 hover:bg-white/[0.1] ${PANEL} ${
+                      lead
+                        ? `sm:p-8 ${latestPosts.length > 2 ? "lg:row-span-2" : ""}`
+                        : ""
+                    }`}
+                  >
+                    <p className="text-sm text-slate-300">
+                      <span className="font-medium text-cyan-200">{post.category}</span>
+                      {date && <span className="ml-3">{date}</span>}
+                    </p>
+                    <h3
+                      className={`mt-3 text-balance break-words font-semibold leading-snug text-white ${
+                        lead ? "text-2xl sm:text-3xl" : "text-lg"
+                      }`}
+                    >
+                      {/* Bila sudah ada halaman detail, ganti href menjadi `/berita/${post.id}`. */}
+                      <Link
+                        href="/berita"
+                        className="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-cyan-300"
+                      >
+                        {post.title}
+                      </Link>
+                    </h3>
+                    <p
+                      className={`mt-3 break-words leading-relaxed text-slate-200 ${
+                        lead
+                          ? "line-clamp-5 max-w-prose text-base"
+                          : "line-clamp-2 text-sm"
+                      }`}
+                    >
+                      {post.excerpt}
+                    </p>
+                    <p className="mt-auto pt-5 text-sm text-slate-300">
+                      Oleh {post.authorName}
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="jelajah-judul" className="pb-16 sm:pb-24">
+          <h2
+            id="jelajah-judul"
+            className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+          >
+            Kenali himpunan
           </h2>
-          <Link
-            href="/berita"
-            className="group inline-flex items-center gap-1 text-sm font-medium text-cyan-300 transition hover:text-cyan-200"
-          >
-            Lihat semua
-            <span className="transition-transform duration-200 group-hover:translate-x-0.5">
-              →
-            </span>
-          </Link>
-        </div>
-
-        {latestPosts.length === 0 ? (
-          <div
-            className="hms-fade-up rounded-3xl border border-white/10 bg-slate-900/55 p-6 text-sm text-slate-400 backdrop-blur-xl"
-            style={{ animationDelay: "180ms" }}
-          >
-            Belum ada berita yang dipublikasikan.
-          </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-3">
-            {latestPosts.map((post, idx) => (
-              <article
-                key={post.id}
-                style={{ animationDelay: `${180 + idx * 90}ms` }}
-                className="hms-fade-up group relative flex flex-col justify-between space-y-4 overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 p-5 shadow-xl shadow-black/25 backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-cyan-400/35 hover:shadow-cyan-950/30"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/0 to-transparent transition duration-300 group-hover:via-cyan-400/60"
-                />
-                <div className="space-y-2.5">
-                  <span className="inline-block rounded-lg border border-cyan-400/20 bg-cyan-500/10 px-2.5 py-0.5 text-xs font-medium text-cyan-200">
-                    {post.category}
+          <ul className="mt-6 border-t border-white/20">
+            {EXPLORE.map((item) => (
+              <li key={item.href} className="border-b border-white/20">
+                <Link
+                  href={item.href}
+                  className={`group grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 py-5 sm:grid-cols-[1fr_1.4fr_auto] ${FOCUS_RING}`}
+                >
+                  <span className="text-lg font-semibold text-white">{item.title}</span>
+                  <span className="col-start-1 text-base text-slate-300 sm:col-start-2">
+                    {item.text}
                   </span>
-                  <h3 className="text-base font-semibold leading-snug text-white transition group-hover:text-cyan-100">
-                    {post.title}
-                  </h3>
-                  <p className="line-clamp-3 text-sm leading-relaxed text-slate-300">
-                    {post.excerpt}
-                  </p>
-                </div>
-                <p className="border-t border-white/10 pt-3 text-xs text-slate-400">
-                  Oleh {post.authorName}
-                </p>
-              </article>
+                  <svg
+                    aria-hidden="true"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="col-start-2 row-span-2 row-start-1 text-slate-300 transition-transform group-hover:text-white motion-safe:group-hover:translate-x-1 sm:col-start-3 sm:row-span-1"
+                  >
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </Link>
+              </li>
             ))}
-          </div>
-        )}
-      </section>
-    </main>
+          </ul>
+        </section>
+      </main>
+
+      <footer className="border-t border-white/15 bg-black/20">
+        <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-300 sm:px-6">
+          <p className="font-semibold text-white">Himpunan Mahasiswa Sipil</p>
+          <p className="mt-1">Universitas 17 Agustus 1945 Samarinda</p>
+        </div>
+      </footer>
+    </div>
   );
 }
