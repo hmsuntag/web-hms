@@ -216,9 +216,8 @@ export default async function HomePage() {
                         lead ? "text-2xl sm:text-3xl" : "text-lg"
                       }`}
                     >
-                      {/* Bila sudah ada halaman detail, ganti href menjadi `/berita/${post.id}`. */}
                       <Link
-                        href="/berita"
+                        href={`/berita#berita-${post.id}`}
                         className="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-cyan-300"
                       >
                         {post.title}
